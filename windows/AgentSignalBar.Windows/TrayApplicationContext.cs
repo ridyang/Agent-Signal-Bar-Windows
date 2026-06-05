@@ -8,6 +8,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly NotifyIcon notifyIcon;
     private readonly System.Windows.Forms.Timer refreshTimer;
     private readonly FileSystemWatcher watcher;
+    private readonly CodexSessionLogMonitor codexSessionLogMonitor = CodexSessionLogMonitor.ForCurrentUser();
     private readonly string stateDirectory;
     private SignalSnapshot snapshot;
     private SettingsForm? settingsForm;
@@ -53,6 +54,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             tick++;
             if (!monitoringPaused)
             {
+                PollCodexSessionLogs();
                 Reload();
             }
             UpdateTrayIcon();
@@ -135,6 +137,19 @@ internal sealed class TrayApplicationContext : ApplicationContext
         settingsForm?.UpdateSnapshot(snapshot);
         floatingForm?.UpdateSnapshot(snapshot, tick);
         UpdateTrayIcon();
+    }
+
+    private void PollCodexSessionLogs()
+    {
+        foreach (var activity in codexSessionLogMonitor.Poll(DateTimeOffset.UtcNow))
+        {
+            snapshot = store.ApplySessionSignal(
+                activity.Signal,
+                activity.SessionId,
+                activity.Agent,
+                activity.Event,
+                activity.Timestamp);
+        }
     }
 
     private void UpdateTrayIcon()

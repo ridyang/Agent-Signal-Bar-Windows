@@ -11,6 +11,8 @@ internal static class Program
             ("aggregation keeps blocked above permission and active", StateDocumentTests.AggregationKeepsBlockedAbovePermissionAndActive),
             ("Claude hooks map failures and max tokens", HookAdapterTests.ClaudeHooksMapFailuresAndMaxTokens),
             ("Codex hook reads camelCase event and failure marker", HookAdapterTests.CodexHookReadsCamelCaseEventAndFailureMarker),
+            ("Codex session log parser maps VS Code events", CodexSessionLogTests.CodexSessionLogParserMapsVsCodeEvents),
+            ("Codex session log monitor reads appended lines after priming", CodexSessionLogTests.CodexSessionLogMonitorReadsAppendedLinesAfterPriming),
             ("CLI status JSON keeps macOS status schema fields", CliIntegrationTests.CliStatusJsonKeepsMacStatusSchemaFields),
             ("floating window default placement uses right middle of work area", FloatingWindowPlacementTests.DefaultPlacementUsesRightMiddleOfWorkArea),
             ("floating window restored placement is clamped into work area", FloatingWindowPlacementTests.RestoredPlacementIsClampedIntoWorkArea),
@@ -341,6 +343,62 @@ static class HookAdapterTests
     {
         Assert.Equal(AgentSignal.ToolDone, CodexHookAdapter.ChooseSignal(null, new Dictionary<string, object?> { ["hookEventName"] = "post tool use" }));
         Assert.Equal(AgentSignal.Blocked, CodexHookAdapter.ChooseSignal("PostToolUse", new Dictionary<string, object?> { ["exitStatus"] = 1 }));
+    }
+}
+
+static class CodexSessionLogTests
+{
+    public static void CodexSessionLogParserMapsVsCodeEvents()
+    {
+        var metaLine = """
+        {"timestamp":"2026-06-05T06:29:05.121Z","type":"session_meta","payload":{"id":"019e9677-5998-7693-9405-8ad6284386b5","originator":"codex_vscode","source":"vscode"}}
+        """;
+        var toolLine = """
+        {"timestamp":"2026-06-05T08:43:52.894Z","type":"response_item","payload":{"type":"function_call","name":"shell_command"}}
+        """;
+        var doneLine = """
+        {"timestamp":"2026-06-05T08:44:12Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-1"}}
+        """;
+
+        Assert.Equal("codex-vscode", CodexSessionLogParser.AgentNameFromSessionMetaLine(metaLine));
+
+        var tool = CodexSessionLogParser.ActivityFromLine(toolLine, "codex-vscode:test", "codex-vscode");
+        Assert.Equal(AgentSignal.Working, tool?.Signal);
+        Assert.Equal("codex-vscode", tool?.Agent);
+        Assert.Equal("DesktopToolCall:shell_command", tool?.Event);
+
+        var done = CodexSessionLogParser.ActivityFromLine(doneLine, "codex-vscode:test", "codex-vscode");
+        Assert.Equal(AgentSignal.Done, done?.Signal);
+        Assert.Equal("DesktopTaskComplete", done?.Event);
+    }
+
+    public static void CodexSessionLogMonitorReadsAppendedLinesAfterPriming()
+    {
+        using var fixture = TempFixture.Create();
+        var root = Path.Combine(fixture.DirectoryPath, ".codex", "sessions");
+        var day = Path.Combine(root, "2026", "06", "05");
+        Directory.CreateDirectory(day);
+        var log = Path.Combine(day, "rollout-2026-06-05T14-27-44-019e9677-5998-7693-9405-8ad6284386b5.jsonl");
+        File.WriteAllText(log, """
+        {"timestamp":"2026-06-05T06:29:05.121Z","type":"session_meta","payload":{"id":"019e9677-5998-7693-9405-8ad6284386b5","originator":"codex_vscode","source":"vscode"}}
+
+        """);
+
+        var monitor = new CodexSessionLogMonitor([root]);
+
+        Assert.Equal(0, monitor.Poll(DateTimeOffset.Parse("2026-06-05T08:00:00Z")).Count);
+
+        File.AppendAllText(log, """
+        {"timestamp":"2026-06-05T08:43:52.894Z","type":"response_item","payload":{"type":"function_call","name":"shell_command"}}
+
+        """);
+
+        var activities = monitor.Poll(DateTimeOffset.Parse("2026-06-05T08:43:53Z"));
+
+        Assert.Equal(1, activities.Count);
+        Assert.Equal(AgentSignal.Working, activities[0].Signal);
+        Assert.Equal("codex-vscode", activities[0].Agent);
+        Assert.Equal("codex-vscode:019e9677-5998-7693-9405-8ad6284386b5", activities[0].SessionId);
     }
 }
 
