@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Local status lights for AI agents on macOS.</strong>
+  <strong>Local status lights for AI agents on macOS and Windows.</strong>
 </p>
 
 <p align="center">
@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://github.com/guan-ops/Agent-Signal-Bar/releases/latest"><img src="https://img.shields.io/github/v/release/guan-ops/Agent-Signal-Bar?label=release&color=111827" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-111827.svg" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/Windows-10%2F11-2563eb.svg" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/Swift-6.0-F05138.svg" alt="Swift 6.0">
   <a href="https://github.com/guan-ops/Agent-Signal-Bar/releases/latest"><img src="https://img.shields.io/badge/download-DMG-0ea5e9.svg" alt="Download DMG"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-635bff.svg" alt="License: MIT"></a>
@@ -49,7 +50,7 @@
   <em>All styles use the red/yellow/green sequence effect.</em>
 </p>
 
-Agent Signal Bar is a local-first macOS menu bar app that uses three red, yellow, and green signal lights to show the current state of local AI agents. It helps you see whether Codex, Claude Code, or a local script is idle, thinking, working, done, waiting for approval, or blocked without switching back to a terminal or editor.
+Agent Signal Bar is a local-first menu bar/tray app that uses three red, yellow, and green signal lights to show the current state of local AI agents. It helps you see whether Codex, Claude Code, or a local script is idle, thinking, working, done, waiting for approval, or blocked without switching back to a terminal or editor.
 
 ## Download And Open
 
@@ -63,6 +64,15 @@ For normal use, download the app from [GitHub Releases](https://github.com/guan-
 If macOS blocks the first launch because the build is not notarized yet, right-click the app and choose `Open`, or use `System Settings > Privacy & Security > Open Anyway`.
 
 Developers can also download the source code and run `./script/build_and_run.sh`.
+
+Windows developers can build the native WinForms tray port with .NET 8:
+
+```powershell
+dotnet build windows\AgentSignalBar.WindowsPort.sln
+dotnet run --project windows\AgentSignalBar.Cli -- status --json
+```
+
+See [Windows setup](docs/WINDOWS_SETUP.md).
 
 ## Menu Bar Panel
 
@@ -96,7 +106,7 @@ Both images are real screenshots of the current Activity page. The left image sh
 
 ## Features
 
-- macOS menu bar signal light with horizontal and vertical layouts.
+- macOS menu bar signal light and Windows tray signal light.
 - Two visual styles: classic signal board and minimal dots.
 - Menu bar panel with current status, running agents, latest event, quick actions, and quit.
 - Settings window with Activity, General, Connections, Advanced, and About pages.
@@ -105,7 +115,7 @@ Both images are real screenshots of the current Activity page. The left image sh
 - Local CLI for scripts, automation, and custom agents.
 - Multilingual UI with system-language detection and manual language switching.
 - Customizable light effects, including blink speed, breathing strength, and per-state effect choices.
-- Theme selection and launch at login.
+- Theme selection, Windows Mica/Acrylic settings-window backdrop, and launch at login.
 - No cloud service is required. State files, hooks, and diagnostics stay on your Mac.
 
 ## Signal Language
@@ -317,6 +327,7 @@ Sources/
   AgentSignalLightCore/    state model, aggregation, hook mapping
   AgentSignalLightUI/      signal rendering and icon geometry
   AgentSignalCLI/          agent-signal CLI
+windows/                   C# WinForms tray app, Windows CLI, hook installer, tests
 scripts/                   CLI wrappers and hook wrappers
 script/                    build, install, diagnostics, packaging scripts
 docs/                      integration docs, state schema, release checklist
@@ -330,6 +341,7 @@ Tests/                     Swift tests
 - [Codex setup](docs/CODEX_SETUP.md)
 - [Claude Code setup](docs/CLAUDE_CODE_SETUP.md)
 - [Local script setup](docs/LOCAL_SCRIPT_SETUP.md)
+- [Windows setup](docs/WINDOWS_SETUP.md)
 - [GitHub release management](docs/GITHUB_RELEASES.md)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
 - [Changelog](CHANGELOG.md)

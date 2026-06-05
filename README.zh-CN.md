@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>本地 AI Agent 的 macOS 状态栏信号灯。</strong>
+  <strong>本地 AI Agent 的 macOS 状态栏 / Windows 托盘信号灯。</strong>
 </p>
 
 <p align="center">
@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://github.com/guan-ops/Agent-Signal-Bar/releases/latest"><img src="https://img.shields.io/github/v/release/guan-ops/Agent-Signal-Bar?label=release&color=111827" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-111827.svg" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/Windows-10%2F11-2563eb.svg" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/Swift-6.0-F05138.svg" alt="Swift 6.0">
   <a href="https://github.com/guan-ops/Agent-Signal-Bar/releases/latest"><img src="https://img.shields.io/badge/download-DMG-0ea5e9.svg" alt="下载 DMG"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-635bff.svg" alt="MIT 许可证"></a>
@@ -49,7 +50,7 @@
   <em>所有风格都使用红、黄、绿依次亮灯效。</em>
 </p>
 
-Agent Signal Bar 是一个本地优先的 macOS 状态栏应用，用红、黄、绿三颗信号灯显示本机 AI Agent 的运行状态。它适合放在菜单栏常驻使用，让你不用切回终端或编辑器，也能快速判断 Codex、Claude Code 或本地脚本现在是否空闲、思考中、执行中、完成、需要授权或已经阻塞。
+Agent Signal Bar 是一个本地优先的 macOS 状态栏 / Windows 托盘应用，用红、黄、绿三颗信号灯显示本机 AI Agent 的运行状态。它适合常驻使用，让你不用切回终端或编辑器，也能快速判断 Codex、Claude Code 或本地脚本现在是否空闲、思考中、执行中、完成、需要授权或已经阻塞。
 
 ## 下载和打开
 
@@ -63,6 +64,15 @@ Agent Signal Bar 是一个本地优先的 macOS 状态栏应用，用红、黄�
 如果 macOS 首次打开时提示无法验证开发者，这是因为当前包还没有公证。可以右键 App 选择 `打开`，或到 `系统设置 > 隐私与安全性 > 仍要打开`。
 
 开发者也可以下载源码后运行 `./script/build_and_run.sh`。
+
+Windows 开发者可以使用 .NET 8 构建原生 WinForms 托盘版本：
+
+```powershell
+dotnet build windows\AgentSignalBar.WindowsPort.sln
+dotnet run --project windows\AgentSignalBar.Cli -- status --json
+```
+
+详见 [Windows 设置](docs/WINDOWS_SETUP.md)。
 
 ## 状态栏小菜单
 
@@ -96,7 +106,7 @@ Agent Signal Bar 是一个本地优先的 macOS 状态栏应用，用红、黄�
 
 ## 主要功能
 
-- macOS 状态栏红黄绿信号灯，支持横向和竖向显示。
+- macOS 状态栏和 Windows 托盘红黄绿信号灯。
 - 两种外观：经典灯牌和极简圆点。
 - 状态栏小菜单显示当前状态、正在运行的 Agent、最近一条事件、快捷操作和退出入口。
 - 设置窗口包含运行、通用、连接、高级、关于五个页面。
@@ -105,7 +115,7 @@ Agent Signal Bar 是一个本地优先的 macOS 状态栏应用，用红、黄�
 - 支持本地 CLI：脚本、自动化和其他 Agent 都可以写入同一个状态文件。
 - 支持多语言界面，可跟随系统语言，也可以手动切换。
 - 支持灯效自定义，可调整闪烁速度、呼吸强度和不同状态的灯效。
-- 支持主题切换和开机自启动。
+- 支持主题切换、Windows Mica/Acrylic 设置窗口效果和开机自启动。
 - 不需要云服务，状态文件、Hook 和诊断都保存在本机。
 
 ## 灯语
@@ -315,6 +325,7 @@ Sources/
   AgentSignalLightCore/    状态模型、聚合逻辑、Hook 映射
   AgentSignalLightUI/      红绿灯渲染和图标几何
   AgentSignalCLI/          agent-signal CLI
+windows/                   C# WinForms 托盘 App、Windows CLI、Hook 安装器、测试
 scripts/                   CLI wrapper 和 Hook wrapper
 script/                    构建、安装、诊断、打包脚本
 docs/                      接入文档、状态文件 schema、发布检查清单
@@ -328,6 +339,7 @@ Tests/                     Swift 测试
 - [Codex 接入](docs/CODEX_SETUP.md)
 - [Claude Code 接入](docs/CLAUDE_CODE_SETUP.md)
 - [本地脚本接入](docs/LOCAL_SCRIPT_SETUP.md)
+- [Windows 设置](docs/WINDOWS_SETUP.md)
 - [GitHub 发布管理](docs/GITHUB_RELEASES.md)
 - [发布检查清单](docs/RELEASE_CHECKLIST.md)
 - [更新日志](CHANGELOG.md)

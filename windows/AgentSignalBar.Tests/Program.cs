@@ -1,0 +1,417 @@
+using AgentSignalBar.Core;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        var tests = new (string Name, Action Body)[]
+        {
+            ("default state path uses LOCALAPPDATA AgentSignalBar status.json", StatePathTests.DefaultStatePathUsesLocalAppData),
+            ("signal normalization accepts separators and aliases", SignalTests.SignalNormalizationAcceptsVariants),
+            ("aggregation keeps blocked above permission and active", StateDocumentTests.AggregationKeepsBlockedAbovePermissionAndActive),
+            ("Claude hooks map failures and max tokens", HookAdapterTests.ClaudeHooksMapFailuresAndMaxTokens),
+            ("Codex hook reads camelCase event and failure marker", HookAdapterTests.CodexHookReadsCamelCaseEventAndFailureMarker),
+            ("CLI status JSON keeps macOS status schema fields", CliIntegrationTests.CliStatusJsonKeepsMacStatusSchemaFields),
+            ("floating window default placement uses right middle of work area", FloatingWindowPlacementTests.DefaultPlacementUsesRightMiddleOfWorkArea),
+            ("floating window restored placement is clamped into work area", FloatingWindowPlacementTests.RestoredPlacementIsClampedIntoWorkArea),
+            ("agent identity badge prefers highest priority active session", AgentIdentityBadgeTests.AgentIdentityBadgePrefersHighestPriorityActiveSession),
+            ("agent identity badge recognizes Claude Code and Codex agents", AgentIdentityBadgeTests.AgentIdentityBadgeRecognizesClaudeCodeAndCodexAgents),
+            ("state store writes sessions atomically and reads status", StateStoreTests.StateStoreWritesSessionAndReadsSnapshot),
+            ("completed sessions expire back to idle", StateStoreTests.CompletedSessionsExpireBackToIdle),
+            ("corrupt status file reads as stale", StateStoreTests.CorruptStatusFileReadsAsStale),
+            ("hook installer dry run builds Claude settings without writing", HookInstallerTests.DryRunBuildsClaudeSettingsWithoutWriting),
+            ("hook installer emits PowerShell-safe Windows commands", HookInstallerTests.HookInstallerEmitsPowerShellSafeWindowsCommands),
+            ("CLI writes status and handles Claude hook stdin", CliIntegrationTests.CliWritesStatusAndHandlesClaudeHookStdin),
+            ("CLI install-hooks dry run previews Claude and Codex user configs", CliIntegrationTests.CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs)
+        };
+
+        var failed = 0;
+        foreach (var test in tests)
+        {
+            try
+            {
+                test.Body();
+                Console.WriteLine($"PASS {test.Name}");
+            }
+            catch (Exception error)
+            {
+                failed++;
+                Console.Error.WriteLine($"FAIL {test.Name}");
+                Console.Error.WriteLine(error.Message);
+            }
+        }
+
+        if (failed > 0)
+        {
+            Console.Error.WriteLine($"{failed} test(s) failed.");
+            return 1;
+        }
+
+        Console.WriteLine($"{tests.Length} test(s) passed.");
+        return 0;
+    }
+}
+
+static class CliIntegrationTests
+{
+    public static void CliWritesStatusAndHandlesClaudeHookStdin()
+    {
+        using var fixture = TempFixture.Create();
+        var stateFile = Path.Combine(fixture.DirectoryPath, "status.json");
+        var cliProject = FindCliProjectPath();
+
+        var first = RunDotnet(
+            ["run", "--project", cliProject, "--", "working", "--session", "job-1", "--agent", "script", "--event", "Started", "--json"],
+            stateFile,
+            stdin: null);
+
+        Assert.Equal(0, first.ExitCode, first.Error);
+        Assert.Equal(true, first.Output.Contains("\"aggregate\": \"working\"", StringComparison.Ordinal), first.Output);
+
+        var payload = """
+        {"hook_event_name":"PermissionRequest","session_id":"claude-main","tool_name":"Bash"}
+        """;
+        var hook = RunDotnet(
+            ["run", "--project", cliProject, "--", "claude-hook"],
+            stateFile,
+            payload);
+
+        Assert.Equal(0, hook.ExitCode, hook.Error);
+
+        var status = RunDotnet(
+            ["run", "--project", cliProject, "--", "status", "--json"],
+            stateFile,
+            stdin: null);
+
+        Assert.Equal(0, status.ExitCode, status.Error);
+        Assert.Equal(true, status.Output.Contains("\"aggregate\": \"permission\"", StringComparison.Ordinal), status.Output);
+        Assert.Equal(true, status.Output.Contains("\"agent\": \"claude-code\"", StringComparison.Ordinal), status.Output);
+    }
+
+    public static void CliStatusJsonKeepsMacStatusSchemaFields()
+    {
+        using var fixture = TempFixture.Create();
+        var stateFile = Path.Combine(fixture.DirectoryPath, "status.json");
+        var cliProject = FindCliProjectPath();
+
+        var result = RunDotnet(
+            ["run", "--project", cliProject, "--", "done", "--json"],
+            stateFile,
+            stdin: null);
+
+        Assert.Equal(0, result.ExitCode, result.Error);
+        Assert.Equal(true, result.Output.Contains("\"display_name\":", StringComparison.Ordinal), result.Output);
+        Assert.Equal(true, result.Output.Contains("\"summary\":", StringComparison.Ordinal), result.Output);
+        Assert.Equal(true, result.Output.Contains("\"action\":", StringComparison.Ordinal), result.Output);
+    }
+
+    public static void CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs()
+    {
+        using var fixture = TempFixture.Create();
+        var home = Path.Combine(fixture.DirectoryPath, "home");
+        var cliProject = FindCliProjectPath();
+        var fakeCli = Path.Combine(fixture.DirectoryPath, "agent-signal.exe");
+
+        var result = RunDotnet(
+            ["run", "--project", cliProject, "--", "install-hooks", "--dry-run", "--json", "--home", home, "--cli", fakeCli],
+            Path.Combine(fixture.DirectoryPath, "status.json"),
+            stdin: null);
+
+        Assert.Equal(0, result.ExitCode, result.Error);
+        Assert.Equal(true, result.Output.Contains("\"target_name\": \"Claude Code\"", StringComparison.Ordinal), result.Output);
+        Assert.Equal(true, result.Output.Contains("\"target_name\": \"Codex\"", StringComparison.Ordinal), result.Output);
+        Assert.Equal(true, result.Output.Contains(EscapeJson(Path.Combine(home, ".claude", "settings.json")), StringComparison.Ordinal), result.Output);
+        Assert.Equal(true, result.Output.Contains(EscapeJson(Path.Combine(home, ".codex", "hooks.json")), StringComparison.Ordinal), result.Output);
+        Assert.Equal(false, File.Exists(Path.Combine(home, ".claude", "settings.json")));
+        Assert.Equal(false, File.Exists(Path.Combine(home, ".codex", "hooks.json")));
+    }
+
+    private static (int ExitCode, string Output, string Error) RunDotnet(string[] arguments, string stateFile, string? stdin)
+    {
+        var root = FindRepositoryRoot();
+        var dotnet = Path.Combine(root, ".dotnet", "dotnet.exe");
+        var process = new System.Diagnostics.Process
+        {
+            StartInfo = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = dotnet,
+                WorkingDirectory = root,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            }
+        };
+        foreach (var argument in arguments)
+        {
+            process.StartInfo.ArgumentList.Add(argument);
+        }
+        process.StartInfo.Environment["DOTNET_CLI_HOME"] = Path.Combine(root, ".tmp");
+        process.StartInfo.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
+        process.StartInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        process.StartInfo.Environment["AGENT_SIGNAL_LIGHT_STATE_FILE"] = stateFile;
+
+        process.Start();
+        if (stdin is not null)
+        {
+            process.StandardInput.Write(stdin);
+        }
+        process.StandardInput.Close();
+        var output = process.StandardOutput.ReadToEnd();
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output, error);
+    }
+
+    private static string EscapeJson(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal);
+
+    private static string FindCliProjectPath()
+    {
+        return Path.Combine(FindRepositoryRoot(), "windows", "AgentSignalBar.Cli", "AgentSignalBar.Cli.csproj");
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "README.md"))
+                && Directory.Exists(Path.Combine(directory.FullName, "windows")))
+            {
+                return directory.FullName;
+            }
+            directory = directory.Parent;
+        }
+        throw new InvalidOperationException("Cannot locate repository root.");
+    }
+}
+
+static class AgentIdentityBadgeTests
+{
+    public static void AgentIdentityBadgePrefersHighestPriorityActiveSession()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var snapshot = new SignalSnapshot(
+            AgentSignal.Permission,
+            [
+                new SessionStatus("codex-low", AgentSignal.Working, now.AddSeconds(10), "codex-cli", "PreToolUse"),
+                new SessionStatus("claude-high", AgentSignal.PermissionRequest, now, "claude-code", "PermissionRequest")
+            ],
+            [],
+            "status.json",
+            now);
+
+        Assert.Equal(AgentIdentity.ClaudeCode, AgentIdentityBadge.Resolve(snapshot));
+    }
+
+    public static void AgentIdentityBadgeRecognizesClaudeCodeAndCodexAgents()
+    {
+        Assert.Equal(AgentIdentity.Codex, AgentIdentityBadge.ResolveAgentName("codex-cli"));
+        Assert.Equal(AgentIdentity.Codex, AgentIdentityBadge.ResolveAgentName("codex-vscode"));
+        Assert.Equal(AgentIdentity.ClaudeCode, AgentIdentityBadge.ResolveAgentName("claude-code"));
+        Assert.Equal(AgentIdentity.ClaudeCode, AgentIdentityBadge.ResolveAgentName("Claude Code"));
+        Assert.Equal(AgentIdentity.Default, AgentIdentityBadge.ResolveAgentName("local-script"));
+    }
+}
+
+static class FloatingWindowPlacementTests
+{
+    public static void DefaultPlacementUsesRightMiddleOfWorkArea()
+    {
+        var workArea = new SignalRectangle(0, 0, 1920, 1080);
+        var placement = FloatingSignalWindowPlacement.DefaultPlacement(workArea);
+
+        Assert.Equal(96, placement.Width);
+        Assert.Equal(280, placement.Height);
+        Assert.Equal(1800, placement.X);
+        Assert.Equal(400, placement.Y);
+    }
+
+    public static void RestoredPlacementIsClampedIntoWorkArea()
+    {
+        var workArea = new SignalRectangle(100, 100, 800, 600);
+        var placement = FloatingSignalWindowPlacement.Clamp(
+            new SignalRectangle(20, 40, 96, 280),
+            workArea);
+
+        Assert.Equal(100, placement.X);
+        Assert.Equal(100, placement.Y);
+        Assert.Equal(96, placement.Width);
+        Assert.Equal(280, placement.Height);
+    }
+}
+
+static class StatePathTests
+{
+    public static void DefaultStatePathUsesLocalAppData()
+    {
+        var env = new Dictionary<string, string?>
+        {
+            ["LOCALAPPDATA"] = @"C:\Users\me\AppData\Local"
+        };
+
+        var path = StatePath.DefaultStateFilePath(env);
+
+        Assert.Equal(@"C:\Users\me\AppData\Local\AgentSignalBar\status.json", path);
+    }
+}
+
+static class SignalTests
+{
+    public static void SignalNormalizationAcceptsVariants()
+    {
+        Assert.Equal(AgentSignal.Working, AgentSignalParser.Normalize(" pre-tool-use "));
+        Assert.Equal(AgentSignal.PermissionRequest, AgentSignalParser.Normalize("permission request"));
+        Assert.Equal(AgentSignal.MaxTokens, AgentSignalParser.Normalize("maxTokens"));
+        Assert.Equal(AgentSignal.Failure, AgentSignalParser.Normalize("failed"));
+    }
+}
+
+static class StateDocumentTests
+{
+    public static void AggregationKeepsBlockedAbovePermissionAndActive()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var document = new SignalStateDocument
+        {
+            Sessions = new Dictionary<string, SessionRecord>
+            {
+                ["active"] = new("codex", AgentSignal.Working, "PreToolUse", now),
+                ["permission"] = new("claude-code", AgentSignal.PermissionRequest, "PermissionRequest", now),
+                ["blocked"] = new("script", AgentSignal.Blocked, "Failed", now)
+            }
+        };
+
+        Assert.Equal(AgentSignal.Blocked, document.AggregateSignal());
+    }
+}
+
+static class HookAdapterTests
+{
+    public static void ClaudeHooksMapFailuresAndMaxTokens()
+    {
+        Assert.Equal(AgentSignal.Working, ClaudeHookAdapter.ChooseSignal("PreToolUse", new Dictionary<string, object?>()));
+        Assert.Equal(AgentSignal.Done, ClaudeHookAdapter.ChooseSignal("Stop", new Dictionary<string, object?>()));
+        Assert.Equal(AgentSignal.Blocked, ClaudeHookAdapter.ChooseSignal("post_tool_use_failure", new Dictionary<string, object?>()));
+        Assert.Equal(AgentSignal.MaxTokens, ClaudeHookAdapter.ChooseSignal("Stop", new Dictionary<string, object?> { ["stopReason"] = " max-tokens " }));
+        Assert.Equal(AgentSignal.Error, ClaudeHookAdapter.ChooseSignal("Stop", new Dictionary<string, object?> { ["stop_reason"] = "tool error" }));
+    }
+
+    public static void CodexHookReadsCamelCaseEventAndFailureMarker()
+    {
+        Assert.Equal(AgentSignal.ToolDone, CodexHookAdapter.ChooseSignal(null, new Dictionary<string, object?> { ["hookEventName"] = "post tool use" }));
+        Assert.Equal(AgentSignal.Blocked, CodexHookAdapter.ChooseSignal("PostToolUse", new Dictionary<string, object?> { ["exitStatus"] = 1 }));
+    }
+}
+
+static class StateStoreTests
+{
+    public static void StateStoreWritesSessionAndReadsSnapshot()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        var snapshot = store.ApplySessionSignal(AgentSignal.Working, "claude-main", "claude-code", "PreToolUse");
+
+        Assert.Equal(AgentSignal.Working, snapshot.Aggregate);
+        Assert.Equal("claude-main", snapshot.Sessions.Single().SessionId);
+        Assert.Equal(AgentSignal.Working, store.ReadSnapshot().Aggregate);
+    }
+
+    public static void CompletedSessionsExpireBackToIdle()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(
+            Path.Combine(fixture.DirectoryPath, "status.json"),
+            sessionTtl: TimeSpan.FromMinutes(30),
+            completedTtl: TimeSpan.FromMilliseconds(1));
+
+        store.ApplySessionSignal(AgentSignal.Done, "codex-main", "codex", "Stop", DateTimeOffset.UtcNow.AddSeconds(-2));
+
+        var snapshot = store.ReadSnapshot(DateTimeOffset.UtcNow);
+
+        Assert.Equal(AgentSignal.Idle, snapshot.Aggregate);
+        Assert.Equal(0, snapshot.Sessions.Count);
+    }
+
+    public static void CorruptStatusFileReadsAsStale()
+    {
+        using var fixture = TempFixture.Create();
+        var path = Path.Combine(fixture.DirectoryPath, "status.json");
+        File.WriteAllText(path, "{");
+        var store = new SignalStateStore(path);
+
+        var snapshot = store.ReadSnapshot();
+
+        Assert.Equal(AgentSignal.Stale, snapshot.Aggregate);
+        Assert.Equal(0, snapshot.Sessions.Count);
+    }
+}
+
+static class HookInstallerTests
+{
+    public static void DryRunBuildsClaudeSettingsWithoutWriting()
+    {
+        using var fixture = TempFixture.Create();
+        var home = Path.Combine(fixture.DirectoryPath, "home");
+        var cliPath = Path.Combine(fixture.DirectoryPath, "agent-signal.exe");
+        var result = HookConfigInstaller.PreviewClaudeInstall(home, cliPath);
+
+        Assert.Equal(false, File.Exists(Path.Combine(home, ".claude", "settings.json")));
+        Assert.Equal(true, result.Changed);
+        Assert.Equal("Claude Code", result.TargetName);
+        Assert.Equal(true, result.Json.Contains("PermissionRequest", StringComparison.Ordinal));
+        Assert.Equal(true, result.Json.Contains(EscapeJson(cliPath), StringComparison.Ordinal));
+        Assert.Equal(true, result.Json.Contains("claude-hook", StringComparison.Ordinal));
+    }
+
+    public static void HookInstallerEmitsPowerShellSafeWindowsCommands()
+    {
+        using var fixture = TempFixture.Create();
+        var cliPath = Path.Combine(fixture.DirectoryPath, "path with spaces", "agent-signal.exe");
+        var result = HookConfigInstaller.PreviewCodexInstall(Path.Combine(fixture.DirectoryPath, "hooks.json"), cliPath);
+        var command = System.Text.Json.Nodes.JsonNode.Parse(result.Json)!["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]!.GetValue<string>();
+
+        Assert.Equal(true, command.Contains("powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command", StringComparison.Ordinal), command);
+        Assert.Equal(true, command.Contains("& '" + EscapePowerShell(cliPath) + "' codex-hook PreToolUse", StringComparison.Ordinal), command);
+    }
+
+    private static string EscapeJson(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal);
+
+    private static string EscapePowerShell(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+}
+
+sealed class TempFixture : IDisposable
+{
+    public string DirectoryPath { get; }
+
+    private TempFixture(string directoryPath)
+    {
+        DirectoryPath = directoryPath;
+        Directory.CreateDirectory(directoryPath);
+    }
+
+    public static TempFixture Create()
+    {
+        return new TempFixture(Path.Combine(Path.GetTempPath(), "agent-signal-tests", Guid.NewGuid().ToString("N")));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(DirectoryPath))
+        {
+            Directory.Delete(DirectoryPath, recursive: true);
+        }
+    }
+}
+
+static class Assert
+{
+    public static void Equal<T>(T expected, T actual, string? detail = null)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        {
+            throw new InvalidOperationException($"Expected {expected}, got {actual}." + (detail is null ? "" : Environment.NewLine + detail));
+        }
+    }
+}

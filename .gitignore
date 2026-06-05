@@ -1,5 +1,9 @@
 .build/
 .swiftpm/
+.dotnet/
+.tmp/
+bin/
+obj/
 .codex/hooks.json
 .codex/hooks.json.*
 dist/
