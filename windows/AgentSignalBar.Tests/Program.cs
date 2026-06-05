@@ -25,10 +25,13 @@ internal static class Program
             ("completed sessions expire back to idle", StateStoreTests.CompletedSessionsExpireBackToIdle),
             ("thinking sessions expire back to idle", StateStoreTests.ThinkingSessionsExpireBackToIdle),
             ("Claude global stop clears ordinary active sessions", StateStoreTests.ClaudeGlobalStopClearsOrdinaryActiveSessions),
+            ("session start does not create active session rows", StateStoreTests.SessionStartDoesNotCreateActiveSessionRows),
+            ("ready session rows are removed when reading snapshot", StateStoreTests.ReadySessionRowsAreRemovedWhenReadingSnapshot),
             ("corrupt status file reads as stale", StateStoreTests.CorruptStatusFileReadsAsStale),
             ("hook installer dry run builds Claude settings without writing", HookInstallerTests.DryRunBuildsClaudeSettingsWithoutWriting),
             ("hook installer emits PowerShell-safe Windows commands", HookInstallerTests.HookInstallerEmitsPowerShellSafeWindowsCommands),
             ("CLI writes status and handles Claude hook stdin", CliIntegrationTests.CliWritesStatusAndHandlesClaudeHookStdin),
+            ("CLI Claude stop hook tolerates trailing stdin text", CliIntegrationTests.CliClaudeStopHookToleratesTrailingStdinText),
             ("CLI install-hooks dry run previews Claude and Codex user configs", CliIntegrationTests.CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs)
         };
 
@@ -110,6 +113,38 @@ static class CliIntegrationTests
         Assert.Equal(true, result.Output.Contains("\"display_name\":", StringComparison.Ordinal), result.Output);
         Assert.Equal(true, result.Output.Contains("\"summary\":", StringComparison.Ordinal), result.Output);
         Assert.Equal(true, result.Output.Contains("\"action\":", StringComparison.Ordinal), result.Output);
+    }
+
+    public static void CliClaudeStopHookToleratesTrailingStdinText()
+    {
+        using var fixture = TempFixture.Create();
+        var stateFile = Path.Combine(fixture.DirectoryPath, "status.json");
+        var cliProject = FindCliProjectPath();
+
+        var started = RunDotnet(
+            ["run", "--project", cliProject, "--", "claude-hook"],
+            stateFile,
+            """
+            {"hook_event_name":"UserPromptSubmit","session_id":"claude-main"}
+            """);
+        Assert.Equal(0, started.ExitCode, started.Error);
+
+        var stopped = RunDotnet(
+            ["run", "--project", cliProject, "--", "claude-hook"],
+            stateFile,
+            """
+            {"hook_event_name":"Stop","session_id":"claude-main"}bash hook output
+            """);
+
+        Assert.Equal(0, stopped.ExitCode, stopped.Error);
+
+        var status = RunDotnet(
+            ["run", "--project", cliProject, "--", "status", "--json"],
+            stateFile,
+            stdin: null);
+
+        Assert.Equal(0, status.ExitCode, status.Error);
+        Assert.Equal(true, status.Output.Contains("\"aggregate\": \"done\"", StringComparison.Ordinal), status.Output);
     }
 
     public static void CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs()
@@ -517,6 +552,51 @@ static class StateStoreTests
         Assert.Equal(AgentSignal.Permission, snapshot.Aggregate);
         Assert.Equal(false, snapshot.Sessions.Any(session => session.SessionId == "claude-main"));
         Assert.Equal(true, snapshot.Sessions.Any(session => session.SessionId == "claude-permission"));
+    }
+
+    public static void SessionStartDoesNotCreateActiveSessionRows()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        var snapshot = store.ApplySessionSignal(AgentSignal.SessionStart, "claude-main", "claude-code", "SessionStart");
+
+        Assert.Equal(AgentSignal.Idle, snapshot.Aggregate);
+        Assert.Equal(0, snapshot.Sessions.Count);
+    }
+
+    public static void ReadySessionRowsAreRemovedWhenReadingSnapshot()
+    {
+        using var fixture = TempFixture.Create();
+        var path = Path.Combine(fixture.DirectoryPath, "status.json");
+        File.WriteAllText(path, """
+        {
+          "schema_version": 1,
+          "aggregate": "thinking",
+          "updated_at": "2026-06-05T09:49:40Z",
+          "sessions": {
+            "claude-start": {
+              "agent": "claude-code",
+              "signal": "idle",
+              "last_event": "SessionStart",
+              "updated_at": "2026-06-05T09:49:38Z"
+            },
+            "claude-active": {
+              "agent": "claude-code",
+              "signal": "thinking",
+              "last_event": "UserPromptSubmit",
+              "updated_at": "2026-06-05T09:49:40Z"
+            }
+          },
+          "events": []
+        }
+        """);
+
+        var store = new SignalStateStore(path);
+        var snapshot = store.ReadSnapshot(DateTimeOffset.Parse("2026-06-05T09:50:00Z"));
+
+        Assert.Equal(1, snapshot.Sessions.Count);
+        Assert.Equal("claude-active", snapshot.Sessions.Single().SessionId);
     }
 
     public static void CorruptStatusFileReadsAsStale()

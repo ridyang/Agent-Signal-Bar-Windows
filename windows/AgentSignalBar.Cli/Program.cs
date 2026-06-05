@@ -227,13 +227,48 @@ internal static class AgentSignalCli
             return new Dictionary<string, object?>();
         }
 
-        using var document = JsonDocument.Parse(text);
+        using var document = JsonDocument.Parse(FirstJsonObject(text));
         if (document.RootElement.ValueKind != JsonValueKind.Object)
         {
             throw new JsonException("Hook JSON payload must be an object.");
         }
 
         return HookPayload.FromJsonElement(document.RootElement);
+    }
+
+    private static string FirstJsonObject(string text)
+    {
+        var start = text.IndexOf('{');
+        if (start < 0)
+        {
+            throw new JsonException("Hook JSON payload must contain an object.");
+        }
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text[start..]);
+        var reader = new Utf8JsonReader(bytes, isFinalBlock: true, state: default);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException("Hook JSON payload must contain an object.");
+        }
+
+        var depth = 0;
+        do
+        {
+            if (reader.TokenType == JsonTokenType.StartObject || reader.TokenType == JsonTokenType.StartArray)
+            {
+                depth++;
+            }
+            else if (reader.TokenType == JsonTokenType.EndObject || reader.TokenType == JsonTokenType.EndArray)
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return System.Text.Encoding.UTF8.GetString(bytes.AsSpan(0, (int)reader.BytesConsumed));
+                }
+            }
+        } while (reader.Read());
+
+        throw new JsonException("Hook JSON payload object is incomplete.");
     }
 
     private static string SourceScopedSessionKey(string sessionId, string agent)

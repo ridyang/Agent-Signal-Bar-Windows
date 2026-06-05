@@ -166,8 +166,14 @@ public sealed class SignalStateStore
                     break;
                 case AgentSignal.Idle:
                 case AgentSignal.SessionStart:
-                    document.Sessions[sessionId] = new SessionRecord(agent, AgentSignal.Idle, lastEvent, eventDate);
-                    document.Aggregate = document.AggregateSignal();
+                    if (!document.Sessions.TryGetValue(sessionId, out var readyCurrent)
+                        || !PreserveAgainstReadySignal(readyCurrent.Signal))
+                    {
+                        document.Sessions.Remove(sessionId);
+                    }
+                    document.Aggregate = document.Sessions.Count == 0 && document.Aggregate?.DisplayState() != DisplayState.Paused
+                        ? AgentSignal.Idle
+                        : document.AggregateSignal();
                     break;
                 case AgentSignal.Done:
                     RemoveOrdinarySessionsForAgent(document, sessionId, agent, PreserveAgainstCompletedSignal);
@@ -224,8 +230,9 @@ public sealed class SignalStateStore
     private void PrepareSnapshotDocument(SignalStateDocument document, DateTimeOffset now)
     {
         var prune = PruneRuntimeSessions(document, now);
+        var removedReadySessions = RemoveReadySessions(document);
         CompactEventHistory(document);
-        if (prune.HadSessionsBeforePrune && document.Sessions.Count == 0 && document.Aggregate?.DisplayState() != DisplayState.Paused)
+        if ((prune.HadSessionsBeforePrune || removedReadySessions) && document.Sessions.Count == 0 && document.Aggregate?.DisplayState() != DisplayState.Paused)
         {
             document.Aggregate = prune.RemovedNonCompletedSession ? AgentSignal.Stale : AgentSignal.Idle;
             document.UpdatedAt = now;
@@ -256,6 +263,15 @@ public sealed class SignalStateStore
         return new RuntimePruneResult(previous.Count > 0, removedNonCompleted);
     }
 
+    private static bool RemoveReadySessions(SignalStateDocument document)
+    {
+        var previousCount = document.Sessions.Count;
+        document.Sessions = document.Sessions
+            .Where(pair => pair.Value.Signal.DisplayState() != DisplayState.Ready)
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        return document.Sessions.Count != previousCount;
+    }
+
     private TimeSpan RuntimeTtl(AgentSignal signal)
     {
         return signal switch
@@ -280,6 +296,12 @@ public sealed class SignalStateStore
     }
 
     private static bool PreserveAgainstCompletedSignal(AgentSignal signal)
+    {
+        return signal.DisplayState() is DisplayState.NeedsReview or DisplayState.Permission
+            or DisplayState.Blocked or DisplayState.Stale or DisplayState.Paused;
+    }
+
+    private static bool PreserveAgainstReadySignal(AgentSignal signal)
     {
         return signal.DisplayState() is DisplayState.NeedsReview or DisplayState.Permission
             or DisplayState.Blocked or DisplayState.Stale or DisplayState.Paused;
