@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AgentSignalBar.Core;
 
 internal static class Program
@@ -12,6 +13,7 @@ internal static class Program
             ("Claude hooks map failures and max tokens", HookAdapterTests.ClaudeHooksMapFailuresAndMaxTokens),
             ("Codex hook reads camelCase event and failure marker", HookAdapterTests.CodexHookReadsCamelCaseEventAndFailureMarker),
             ("Codex session log parser maps VS Code events", CodexSessionLogTests.CodexSessionLogParserMapsVsCodeEvents),
+            ("Codex compacted log line does not start thinking", CodexSessionLogTests.CodexCompactedLogLineDoesNotStartThinking),
             ("Codex assistant message expires back to idle", CodexSessionLogTests.CodexAssistantMessageExpiresBackToIdle),
             ("Codex session log monitor reads appended lines after priming", CodexSessionLogTests.CodexSessionLogMonitorReadsAppendedLinesAfterPriming),
             ("CLI status JSON keeps macOS status schema fields", CliIntegrationTests.CliStatusJsonKeepsMacStatusSchemaFields),
@@ -25,11 +27,16 @@ internal static class Program
             ("completed sessions expire back to idle", StateStoreTests.CompletedSessionsExpireBackToIdle),
             ("thinking sessions expire back to idle", StateStoreTests.ThinkingSessionsExpireBackToIdle),
             ("Claude global stop clears ordinary active sessions", StateStoreTests.ClaudeGlobalStopClearsOrdinaryActiveSessions),
+            ("Codex done clears same conversation across hook and log agents", StateStoreTests.CodexDoneClearsSameConversationAcrossHookAndLogAgents),
+            ("Codex hook stop clears same conversation log agent", StateStoreTests.CodexHookStopClearsSameConversationLogAgent),
+            ("Codex done preserves same conversation permission state", StateStoreTests.CodexDonePreservesSameConversationPermissionState),
             ("session start does not create active session rows", StateStoreTests.SessionStartDoesNotCreateActiveSessionRows),
             ("ready session rows are removed when reading snapshot", StateStoreTests.ReadySessionRowsAreRemovedWhenReadingSnapshot),
             ("corrupt status file reads as stale", StateStoreTests.CorruptStatusFileReadsAsStale),
             ("hook installer dry run builds Claude settings without writing", HookInstallerTests.DryRunBuildsClaudeSettingsWithoutWriting),
             ("hook installer emits PowerShell-safe Windows commands", HookInstallerTests.HookInstallerEmitsPowerShellSafeWindowsCommands),
+            ("hook installer replaces duplicate Agent Signal Bar hook commands", HookInstallerTests.HookInstallerReplacesDuplicateAgentSignalHookCommands),
+            ("hook installer keeps current Agent Signal Bar hook configuration idempotent", HookInstallerTests.HookInstallerKeepsCurrentAgentSignalHookConfigurationIdempotent),
             ("CLI writes status and handles Claude hook stdin", CliIntegrationTests.CliWritesStatusAndHandlesClaudeHookStdin),
             ("CLI Claude stop hook tolerates trailing stdin text", CliIntegrationTests.CliClaudeStopHookToleratesTrailingStdinText),
             ("CLI install-hooks dry run previews Claude and Codex user configs", CliIntegrationTests.CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs)
@@ -434,6 +441,17 @@ static class CodexSessionLogTests
         Assert.Equal("DesktopTaskComplete", done?.Event);
     }
 
+    public static void CodexCompactedLogLineDoesNotStartThinking()
+    {
+        var compactedLine = """
+        {"timestamp":"2026-06-05T10:55:52.661Z","type":"compacted","payload":{"message":"summary"}}
+        """;
+
+        var activity = CodexSessionLogParser.ActivityFromLine(compactedLine, "codex-vscode:test", "codex-vscode");
+
+        Assert.Equal<CodexSessionLogActivity?>(null, activity);
+    }
+
     public static void CodexAssistantMessageExpiresBackToIdle()
     {
         using var fixture = TempFixture.Create();
@@ -554,6 +572,54 @@ static class StateStoreTests
         Assert.Equal(true, snapshot.Sessions.Any(session => session.SessionId == "claude-permission"));
     }
 
+    public static void CodexDoneClearsSameConversationAcrossHookAndLogAgents()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        store.ApplySessionSignal(AgentSignal.Thinking, "codex-cli:session-1", "codex-cli", "UserPromptSubmit");
+        store.ApplySessionSignal(AgentSignal.Working, "codex-vscode:session-1", "codex-vscode", "DesktopToolCall:shell_command");
+
+        var snapshot = store.ApplySessionSignal(AgentSignal.Done, "codex-vscode:session-1", "codex-vscode", "DesktopTaskComplete");
+
+        Assert.Equal(AgentSignal.Done, snapshot.Aggregate);
+        Assert.Equal(false, snapshot.Sessions.Any(session => session.SessionId == "codex-cli:session-1"));
+        Assert.Equal(true, snapshot.Sessions.Any(session =>
+            session.SessionId == "codex-vscode:session-1"
+            && session.Signal == AgentSignal.Done));
+    }
+
+    public static void CodexHookStopClearsSameConversationLogAgent()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        store.ApplySessionSignal(AgentSignal.Working, "codex-vscode:session-1", "codex-vscode", "DesktopToolCall:shell_command");
+
+        var snapshot = store.ApplySessionSignal(AgentSignal.Done, "codex-cli:session-1", "codex-cli", "Stop");
+
+        Assert.Equal(AgentSignal.Done, snapshot.Aggregate);
+        Assert.Equal(false, snapshot.Sessions.Any(session => session.SessionId == "codex-vscode:session-1"));
+        Assert.Equal(true, snapshot.Sessions.Any(session =>
+            session.SessionId == "codex-cli:session-1"
+            && session.Signal == AgentSignal.Done));
+    }
+
+    public static void CodexDonePreservesSameConversationPermissionState()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        store.ApplySessionSignal(AgentSignal.PermissionRequest, "codex-cli:session-1", "codex-cli", "PermissionRequest");
+
+        var snapshot = store.ApplySessionSignal(AgentSignal.Done, "codex-vscode:session-1", "codex-vscode", "DesktopTaskComplete");
+
+        Assert.Equal(AgentSignal.Permission, snapshot.Aggregate);
+        Assert.Equal(true, snapshot.Sessions.Any(session =>
+            session.SessionId == "codex-cli:session-1"
+            && session.Signal == AgentSignal.PermissionRequest));
+    }
+
     public static void SessionStartDoesNotCreateActiveSessionRows()
     {
         using var fixture = TempFixture.Create();
@@ -639,6 +705,106 @@ static class HookInstallerTests
 
         Assert.Equal(true, command.Contains("powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command", StringComparison.Ordinal), command);
         Assert.Equal(true, command.Contains("& '" + EscapePowerShell(cliPath) + "' codex-hook PreToolUse", StringComparison.Ordinal), command);
+    }
+
+    public static void HookInstallerReplacesDuplicateAgentSignalHookCommands()
+    {
+        using var fixture = TempFixture.Create();
+        var home = Path.Combine(fixture.DirectoryPath, "home");
+        var claudeDirectory = Path.Combine(home, ".claude");
+        Directory.CreateDirectory(claudeDirectory);
+        File.WriteAllText(Path.Combine(claudeDirectory, "settings.json"), """
+        {
+          "hooks": {
+            "Stop": [
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command \"& 'C:\\old\\AgentSignalBar.Cli\\agent-signal.exe' claude-hook\"",
+                    "timeout": 5
+                  }
+                ],
+                "matcher": ""
+              },
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command \"& 'C:\\old\\AgentSignalBar.Windows\\agent-signal.exe' claude-hook\"",
+                    "timeout": 5
+                  }
+                ],
+                "matcher": ""
+              },
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "python old-traffic-light.py idle",
+                    "timeout": 10
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """);
+        var cliPath = Path.Combine(fixture.DirectoryPath, "agent-signal.exe");
+
+        var result = HookConfigInstaller.PreviewClaudeInstall(home, cliPath);
+        var stopCommands = CommandsForEvent(result.Json, "Stop");
+
+        Assert.Equal(1, stopCommands.Count(command =>
+            command.Contains("agent-signal.exe", StringComparison.OrdinalIgnoreCase)
+            && command.Contains("claude-hook", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(true, stopCommands.Any(command =>
+            command.Contains("claude-hook Stop", StringComparison.Ordinal)));
+        Assert.Equal(true, stopCommands.Any(command =>
+            command.Contains("python old-traffic-light.py idle", StringComparison.Ordinal)));
+    }
+
+    public static void HookInstallerKeepsCurrentAgentSignalHookConfigurationIdempotent()
+    {
+        using var fixture = TempFixture.Create();
+        var home = Path.Combine(fixture.DirectoryPath, "home");
+        var settingsPath = Path.Combine(home, ".claude", "settings.json");
+        var cliPath = Path.Combine(fixture.DirectoryPath, "agent-signal.exe");
+        var first = HookConfigInstaller.PreviewClaudeInstall(home, cliPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+        File.WriteAllText(settingsPath, first.Json);
+
+        var second = HookConfigInstaller.PreviewClaudeInstall(home, cliPath);
+        var stopCommands = CommandsForEvent(second.Json, "Stop");
+
+        Assert.Equal(false, second.Changed);
+        Assert.Equal(1, stopCommands.Count(command =>
+            command.Contains("agent-signal.exe", StringComparison.OrdinalIgnoreCase)
+            && command.Contains("claude-hook Stop", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static List<string> CommandsForEvent(string json, string eventName)
+    {
+        var commands = new List<string>();
+        var blocks = JsonNode.Parse(json)!["hooks"]![eventName]!.AsArray();
+        foreach (var block in blocks)
+        {
+            if (block?["hooks"] is not JsonArray hooks)
+            {
+                continue;
+            }
+
+            foreach (var hook in hooks)
+            {
+                var command = hook?["command"]?.GetValue<string>();
+                if (command is not null)
+                {
+                    commands.Add(command);
+                }
+            }
+        }
+
+        return commands;
     }
 
     private static string EscapeJson(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal);

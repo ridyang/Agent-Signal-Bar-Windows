@@ -203,21 +203,22 @@ public sealed class SignalStateStore
         string? agent,
         Func<AgentSignal, bool> preserve)
     {
-        if (!IsClaudeCodeAgent(agent))
+        if (!IsClaudeCodeAgent(agent) && !IsCodexAgent(agent))
         {
             return;
         }
 
         var endingSessionIsScoped = !IsGlobalSessionId(endingSessionId, agent);
+        var endingConversationId = ConversationId(endingSessionId);
         document.Sessions = document.Sessions
             .Where(pair =>
             {
-                if (endingSessionIsScoped && !string.Equals(pair.Key, endingSessionId, StringComparison.Ordinal))
+                if (endingSessionIsScoped && !IsSameConversation(pair.Key, endingSessionId, endingConversationId, agent))
                 {
                     return true;
                 }
 
-                if (!IsSameAgent(pair.Value.Agent, agent))
+                if (!IsSameAgentFamily(pair.Value.Agent, agent))
                 {
                     return true;
                 }
@@ -322,11 +323,50 @@ public sealed class SignalStateStore
         return NormalizeAgent(agent) is "claude-code" or "claudecode" or "claude";
     }
 
+    private static bool IsCodexAgent(string? agent)
+    {
+        var normalized = NormalizeAgent(agent);
+        return normalized is not null
+            && (normalized == "codex"
+                || normalized.StartsWith("codex-", StringComparison.Ordinal)
+                || normalized.StartsWith("codex", StringComparison.Ordinal));
+    }
+
     private static bool IsSameAgent(string? left, string? right)
     {
         var normalizedLeft = NormalizeAgent(left);
         var normalizedRight = NormalizeAgent(right);
         return normalizedLeft is not null && normalizedRight is not null && normalizedLeft == normalizedRight;
+    }
+
+    private static bool IsSameAgentFamily(string? left, string? right)
+    {
+        return IsSameAgent(left, right)
+            || (IsClaudeCodeAgent(left) && IsClaudeCodeAgent(right))
+            || (IsCodexAgent(left) && IsCodexAgent(right));
+    }
+
+    private static bool IsSameConversation(string candidateSessionId, string endingSessionId, string endingConversationId, string? agent)
+    {
+        if (string.Equals(candidateSessionId, endingSessionId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (IsCodexAgent(agent))
+        {
+            return string.Equals(ConversationId(candidateSessionId), endingConversationId, StringComparison.Ordinal);
+        }
+
+        return false;
+    }
+
+    private static string ConversationId(string sessionId)
+    {
+        var separator = sessionId.IndexOf(':', StringComparison.Ordinal);
+        return separator >= 0 && separator + 1 < sessionId.Length
+            ? sessionId[(separator + 1)..]
+            : sessionId;
     }
 
     private static bool IsGlobalSessionId(string sessionId, string? agent)

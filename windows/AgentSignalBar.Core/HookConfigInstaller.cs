@@ -62,7 +62,7 @@ public static class HookConfigInstaller
             path,
             agentSignalCliPath,
             ClaudeEvents,
-            passEventArgument: false,
+            passEventArgument: true,
             matcher: "");
     }
 
@@ -119,6 +119,11 @@ public static class HookConfigInstaller
             }
 
             var command = HookCommand(agentSignalCliPath, passEventArgument ? eventName : null, targetName);
+            if (RemoveStaleAgentSignalHookCommands(blocks, command, targetName))
+            {
+                changed = true;
+            }
+
             if (EventContainsCommand(blocks, command))
             {
                 continue;
@@ -130,6 +135,45 @@ public static class HookConfigInstaller
 
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
         return new HookInstallPreview(targetName, path, existed, changed, json);
+    }
+
+    private static bool RemoveStaleAgentSignalHookCommands(JsonArray blocks, string currentCommand, string targetName)
+    {
+        var changed = false;
+        for (var blockIndex = blocks.Count - 1; blockIndex >= 0; blockIndex--)
+        {
+            if (blocks[blockIndex] is not JsonObject block || block["hooks"] is not JsonArray hooks)
+            {
+                continue;
+            }
+
+            for (var hookIndex = hooks.Count - 1; hookIndex >= 0; hookIndex--)
+            {
+                if (hooks[hookIndex] is JsonObject hook
+                    && hook["command"]?.GetValue<string>() is { } existingCommand
+                    && existingCommand != currentCommand
+                    && IsAgentSignalHookCommand(existingCommand, targetName))
+                {
+                    hooks.RemoveAt(hookIndex);
+                    changed = true;
+                }
+            }
+
+            if (hooks.Count == 0)
+            {
+                blocks.RemoveAt(blockIndex);
+            }
+        }
+
+        return changed;
+    }
+
+    private static bool IsAgentSignalHookCommand(string command, string targetName)
+    {
+        var normalized = command.ToLowerInvariant();
+        var verb = targetName == "Claude Code" ? "claude-hook" : "codex-hook";
+        return normalized.Contains("agent-signal", StringComparison.Ordinal)
+            && normalized.Contains(verb, StringComparison.Ordinal);
     }
 
     private static void WriteIfChanged(HookInstallPreview preview)

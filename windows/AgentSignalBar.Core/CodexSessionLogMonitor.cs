@@ -34,7 +34,6 @@ public static class CodexSessionLogParser
 
         return topLevelType switch
         {
-            "compacted" => new CodexSessionLogActivity(AgentSignal.Thinking, sessionId, agent, "DesktopContextCompacted", timestamp),
             "event_msg" => ActivityFromEventMessage(payload, sessionId, agent, timestamp),
             "response_item" => ActivityFromResponseItem(payload, sessionId, agent, timestamp),
             _ => null
