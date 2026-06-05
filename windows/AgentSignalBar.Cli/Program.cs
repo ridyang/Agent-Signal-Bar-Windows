@@ -138,6 +138,29 @@ internal static class AgentSignalCli
                         PrintHookInstallPreviews(output, previews, parsed.PrintJson, parsed.DryRun);
                         return 0;
                     }
+                case "desktop-switch":
+                    {
+                        var parsed = ParsedArguments.Parse(rest);
+                        parsed.RequireNoPositionals();
+                        var windowsExe = ResolveWindowsExe(parsed.WindowsExePath);
+                        var result = RunDesktopSwitch(windowsExe, parsed.DryRun);
+                        PrintDesktopSwitchResult(output, result, parsed.PrintJson);
+                        return 0;
+                    }
+                case "install-desktop-switch":
+                    {
+                        var parsed = ParsedArguments.Parse(rest);
+                        parsed.RequireNoPositionals();
+                        var cliPath = parsed.CliPath
+                            ?? Environment.ProcessPath
+                            ?? System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName
+                            ?? "agent-signal.exe";
+                        var windowsExe = ResolveWindowsExe(parsed.WindowsExePath);
+                        var desktop = parsed.DesktopDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                        var result = InstallDesktopSwitch(desktop, cliPath, windowsExe, parsed.DryRun);
+                        PrintDesktopSwitchInstallResult(output, result, parsed.PrintJson);
+                        return 0;
+                    }
                 default:
                     {
                         var signal = AgentSignalParser.Normalize(command);
@@ -161,6 +184,168 @@ internal static class AgentSignalCli
             error.WriteLine($"agent-signal: {ex.Message}");
             return 1;
         }
+    }
+
+    private static DesktopSwitchResult RunDesktopSwitch(string windowsExePath, bool dryRun)
+    {
+        var processes = RunningWindowsProcesses().ToArray();
+        if (processes.Length > 0)
+        {
+            if (!dryRun)
+            {
+                foreach (var process in processes)
+                {
+                    process.CloseMainWindow();
+                    if (!process.WaitForExit(2000))
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                }
+            }
+
+            return new DesktopSwitchResult("stop", windowsExePath, processes.Length, dryRun);
+        }
+
+        if (!File.Exists(windowsExePath))
+        {
+            throw new CliException($"Windows app not found: {windowsExePath}");
+        }
+
+        if (!dryRun)
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = windowsExePath,
+                UseShellExecute = true,
+                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+            });
+        }
+
+        return new DesktopSwitchResult("start", windowsExePath, 0, dryRun);
+    }
+
+    private static DesktopSwitchInstallResult InstallDesktopSwitch(string desktopDirectory, string cliPath, string windowsExePath, bool dryRun)
+    {
+        var shortcutPath = Path.Combine(desktopDirectory, "红绿灯开关.lnk");
+        var arguments = $"desktop-switch --windows-exe {QuoteWindowsArgument(windowsExePath)}";
+
+        if (!dryRun)
+        {
+            Directory.CreateDirectory(desktopDirectory);
+            var shellType = Type.GetTypeFromProgID("WScript.Shell")
+                ?? throw new CliException("WScript.Shell is not available.");
+            dynamic shell = Activator.CreateInstance(shellType)
+                ?? throw new CliException("Cannot create WScript.Shell.");
+            dynamic shortcut = shell.CreateShortcut(shortcutPath);
+            shortcut.TargetPath = cliPath;
+            shortcut.Arguments = arguments;
+            shortcut.WorkingDirectory = Path.GetDirectoryName(windowsExePath) ?? desktopDirectory;
+            shortcut.Description = "启动或关闭 Agent Signal Bar 红绿灯";
+            if (File.Exists(windowsExePath))
+            {
+                shortcut.IconLocation = windowsExePath + ",0";
+            }
+            shortcut.Save();
+        }
+
+        return new DesktopSwitchInstallResult(shortcutPath, cliPath, arguments, windowsExePath, dryRun);
+    }
+
+    private static IEnumerable<System.Diagnostics.Process> RunningWindowsProcesses()
+    {
+        foreach (var process in System.Diagnostics.Process.GetProcessesByName("AgentSignalBar.Windows"))
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    yield return process;
+                }
+            }
+            finally
+            {
+                if (process.HasExited)
+                {
+                    process.Dispose();
+                }
+            }
+        }
+    }
+
+    private static string ResolveWindowsExe(string? explicitPath)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            return Path.GetFullPath(explicitPath);
+        }
+
+        var baseDirectory = AppContext.BaseDirectory;
+        var repositoryRoot = FindRepositoryRoot(baseDirectory);
+        var candidates = new[]
+        {
+            Path.Combine(baseDirectory, "AgentSignalBar.Windows.exe"),
+            Path.Combine(baseDirectory, "..", "AgentSignalBar.Windows", "AgentSignalBar.Windows.exe"),
+            repositoryRoot is null
+                ? ""
+                : Path.Combine(repositoryRoot, "windows", "AgentSignalBar.Windows", "bin", "Debug", "net8.0-windows", "AgentSignalBar.Windows.exe"),
+            repositoryRoot is null
+                ? ""
+                : Path.Combine(repositoryRoot, "windows", "AgentSignalBar.Windows", "bin", "Release", "net8.0-windows", "AgentSignalBar.Windows.exe")
+        };
+
+        foreach (var candidate in candidates.Where(candidate => !string.IsNullOrWhiteSpace(candidate)))
+        {
+            var fullPath = Path.GetFullPath(candidate);
+            if (File.Exists(fullPath))
+            {
+                return fullPath;
+            }
+        }
+
+        return Path.GetFullPath(candidates.First(candidate => !string.IsNullOrWhiteSpace(candidate)));
+    }
+
+    private static string? FindRepositoryRoot(string start)
+    {
+        var directory = new DirectoryInfo(start);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "README.md"))
+                && Directory.Exists(Path.Combine(directory.FullName, "windows")))
+            {
+                return directory.FullName;
+            }
+            directory = directory.Parent;
+        }
+
+        return null;
+    }
+
+    private static void PrintDesktopSwitchResult(TextWriter output, DesktopSwitchResult result, bool asJson)
+    {
+        if (asJson)
+        {
+            output.WriteLine(JsonSerializer.Serialize(result, JsonOptions.CreateIndented()));
+            return;
+        }
+
+        output.WriteLine($"{(result.DryRun ? "preview" : "desktop switch")}: {result.Action} {result.WindowsExePath}");
+    }
+
+    private static void PrintDesktopSwitchInstallResult(TextWriter output, DesktopSwitchInstallResult result, bool asJson)
+    {
+        if (asJson)
+        {
+            output.WriteLine(JsonSerializer.Serialize(result, JsonOptions.CreateIndented()));
+            return;
+        }
+
+        output.WriteLine($"{(result.DryRun ? "preview" : "installed")} desktop switch: {result.ShortcutPath}");
+    }
+
+    private static string QuoteWindowsArgument(string value)
+    {
+        return "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
     }
 
     private static IReadOnlyList<HookInstallPreview> InstallHooks(ParsedArguments parsed, string home, string cliPath)
@@ -474,6 +659,39 @@ internal sealed class HookInstallOutput
     public string ConfigJson { get; }
 }
 
+internal sealed class DesktopSwitchResult(string action, string windowsExePath, int matchedProcesses, bool dryRun)
+{
+    [JsonPropertyName("action")]
+    public string Action { get; } = action;
+
+    [JsonPropertyName("windows_exe_path")]
+    public string WindowsExePath { get; } = windowsExePath;
+
+    [JsonPropertyName("matched_processes")]
+    public int MatchedProcesses { get; } = matchedProcesses;
+
+    [JsonPropertyName("dry_run")]
+    public bool DryRun { get; } = dryRun;
+}
+
+internal sealed class DesktopSwitchInstallResult(string shortcutPath, string targetPath, string arguments, string windowsExePath, bool dryRun)
+{
+    [JsonPropertyName("shortcut_path")]
+    public string ShortcutPath { get; } = shortcutPath;
+
+    [JsonPropertyName("target_path")]
+    public string TargetPath { get; } = targetPath;
+
+    [JsonPropertyName("arguments")]
+    public string Arguments { get; } = arguments;
+
+    [JsonPropertyName("windows_exe_path")]
+    public string WindowsExePath { get; } = windowsExePath;
+
+    [JsonPropertyName("dry_run")]
+    public bool DryRun { get; } = dryRun;
+}
+
 internal sealed class ParsedArguments
 {
     public List<string> Positionals { get; } = [];
@@ -487,6 +705,8 @@ internal sealed class ParsedArguments
     public string? HomeDirectory { get; private set; }
     public string? ProjectRoot { get; private set; }
     public string? CliPath { get; private set; }
+    public string? WindowsExePath { get; private set; }
+    public string? DesktopDirectory { get; private set; }
 
     public static ParsedArguments Parse(string[] args)
     {
@@ -544,6 +764,16 @@ internal sealed class ParsedArguments
                 case "--cli":
                 case "--cli-path":
                     parsed.CliPath = OptionValue(args, i, value);
+                    i += 2;
+                    break;
+                case "--windows-exe":
+                case "--windows-exe-path":
+                    parsed.WindowsExePath = OptionValue(args, i, value);
+                    i += 2;
+                    break;
+                case "--desktop":
+                case "--desktop-directory":
+                    parsed.DesktopDirectory = OptionValue(args, i, value);
                     i += 2;
                     break;
                 default:

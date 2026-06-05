@@ -41,7 +41,9 @@ internal static class Program
             ("signal self test writes and verifies every manual status", SignalSelfTestRunnerTests.SignalSelfTestWritesAndVerifiesEveryManualStatus),
             ("CLI writes status and handles Claude hook stdin", CliIntegrationTests.CliWritesStatusAndHandlesClaudeHookStdin),
             ("CLI Claude stop hook tolerates trailing stdin text", CliIntegrationTests.CliClaudeStopHookToleratesTrailingStdinText),
-            ("CLI install-hooks dry run previews Claude and Codex user configs", CliIntegrationTests.CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs)
+            ("CLI install-hooks dry run previews Claude and Codex user configs", CliIntegrationTests.CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs),
+            ("CLI install-desktop-switch dry run previews shortcut", CliIntegrationTests.CliInstallDesktopSwitchDryRunPreviewsShortcut),
+            ("CLI desktop-switch dry run plans start when app is stopped", CliIntegrationTests.CliDesktopSwitchDryRunPlansStartWhenAppIsStopped)
         };
 
         var failed = 0;
@@ -175,6 +177,46 @@ static class CliIntegrationTests
         Assert.Equal(true, result.Output.Contains(EscapeJson(Path.Combine(home, ".codex", "hooks.json")), StringComparison.Ordinal), result.Output);
         Assert.Equal(false, File.Exists(Path.Combine(home, ".claude", "settings.json")));
         Assert.Equal(false, File.Exists(Path.Combine(home, ".codex", "hooks.json")));
+    }
+
+    public static void CliInstallDesktopSwitchDryRunPreviewsShortcut()
+    {
+        using var fixture = TempFixture.Create();
+        var desktop = Path.Combine(fixture.DirectoryPath, "Desktop");
+        var cliProject = FindCliProjectPath();
+        var fakeCli = Path.Combine(fixture.DirectoryPath, "agent-signal.exe");
+        var fakeWindowsExe = Path.Combine(fixture.DirectoryPath, "AgentSignalBar.Windows.exe");
+
+        var result = RunDotnet(
+            ["run", "--project", cliProject, "--", "install-desktop-switch", "--dry-run", "--json", "--desktop", desktop, "--cli", fakeCli, "--windows-exe", fakeWindowsExe],
+            Path.Combine(fixture.DirectoryPath, "status.json"),
+            stdin: null);
+
+        var shortcutPath = Path.Combine(desktop, "红绿灯开关.lnk");
+        Assert.Equal(0, result.ExitCode, result.Error);
+        var json = JsonNode.Parse(result.Output)!;
+        Assert.Equal(shortcutPath, json["shortcut_path"]!.GetValue<string>());
+        Assert.Equal(fakeCli, json["target_path"]!.GetValue<string>());
+        Assert.Equal(fakeWindowsExe, json["windows_exe_path"]!.GetValue<string>());
+        Assert.Equal(true, json["arguments"]!.GetValue<string>().Contains("desktop-switch", StringComparison.Ordinal), result.Output);
+        Assert.Equal(false, File.Exists(shortcutPath));
+    }
+
+    public static void CliDesktopSwitchDryRunPlansStartWhenAppIsStopped()
+    {
+        using var fixture = TempFixture.Create();
+        var cliProject = FindCliProjectPath();
+        var fakeWindowsExe = Path.Combine(fixture.DirectoryPath, "AgentSignalBar.Windows.exe");
+        File.WriteAllText(fakeWindowsExe, "");
+
+        var result = RunDotnet(
+            ["run", "--project", cliProject, "--", "desktop-switch", "--dry-run", "--json", "--windows-exe", fakeWindowsExe],
+            Path.Combine(fixture.DirectoryPath, "status.json"),
+            stdin: null);
+
+        Assert.Equal(0, result.ExitCode, result.Error);
+        Assert.Equal(true, result.Output.Contains("\"action\": \"start\"", StringComparison.Ordinal), result.Output);
+        Assert.Equal(true, result.Output.Contains(EscapeJson(fakeWindowsExe), StringComparison.Ordinal), result.Output);
     }
 
     private static (int ExitCode, string Output, string Error) RunDotnet(string[] arguments, string stateFile, string? stdin)
