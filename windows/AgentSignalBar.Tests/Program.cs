@@ -24,6 +24,7 @@ internal static class Program
             ("state store writes sessions atomically and reads status", StateStoreTests.StateStoreWritesSessionAndReadsSnapshot),
             ("completed sessions expire back to idle", StateStoreTests.CompletedSessionsExpireBackToIdle),
             ("thinking sessions expire back to idle", StateStoreTests.ThinkingSessionsExpireBackToIdle),
+            ("Claude global stop clears ordinary active sessions", StateStoreTests.ClaudeGlobalStopClearsOrdinaryActiveSessions),
             ("corrupt status file reads as stale", StateStoreTests.CorruptStatusFileReadsAsStale),
             ("hook installer dry run builds Claude settings without writing", HookInstallerTests.DryRunBuildsClaudeSettingsWithoutWriting),
             ("hook installer emits PowerShell-safe Windows commands", HookInstallerTests.HookInstallerEmitsPowerShellSafeWindowsCommands),
@@ -501,6 +502,21 @@ static class StateStoreTests
 
         Assert.Equal(AgentSignal.Idle, snapshot.Aggregate);
         Assert.Equal(0, snapshot.Sessions.Count);
+    }
+
+    public static void ClaudeGlobalStopClearsOrdinaryActiveSessions()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        store.ApplySessionSignal(AgentSignal.Working, "claude-main", "claude-code", "PreToolUse");
+        store.ApplySessionSignal(AgentSignal.PermissionRequest, "claude-permission", "claude-code", "PermissionRequest");
+
+        var snapshot = store.ApplySessionSignal(AgentSignal.Done, "claude-global", "claude-code", "Stop");
+
+        Assert.Equal(AgentSignal.Permission, snapshot.Aggregate);
+        Assert.Equal(false, snapshot.Sessions.Any(session => session.SessionId == "claude-main"));
+        Assert.Equal(true, snapshot.Sessions.Any(session => session.SessionId == "claude-permission"));
     }
 
     public static void CorruptStatusFileReadsAsStale()

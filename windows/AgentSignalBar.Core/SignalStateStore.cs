@@ -144,6 +144,7 @@ public sealed class SignalStateStore
                     document.Aggregate = AgentSignal.Off;
                     break;
                 case AgentSignal.SessionEnd:
+                    RemoveOrdinarySessionsForAgent(document, sessionId, agent, PreserveAgainstSessionEnd);
                     if (!document.Sessions.TryGetValue(sessionId, out var sessionEndCurrent)
                         || !PreserveAgainstSessionEnd(sessionEndCurrent.Signal))
                     {
@@ -169,6 +170,7 @@ public sealed class SignalStateStore
                     document.Aggregate = document.AggregateSignal();
                     break;
                 case AgentSignal.Done:
+                    RemoveOrdinarySessionsForAgent(document, sessionId, agent, PreserveAgainstCompletedSignal);
                     if (!document.Sessions.TryGetValue(sessionId, out var doneCurrent)
                         || !PreserveAgainstCompletedSignal(doneCurrent.Signal))
                     {
@@ -187,6 +189,36 @@ public sealed class SignalStateStore
             WriteDocument(document);
             return document.ToSnapshot(StateFilePath);
         });
+    }
+
+    private static void RemoveOrdinarySessionsForAgent(
+        SignalStateDocument document,
+        string endingSessionId,
+        string? agent,
+        Func<AgentSignal, bool> preserve)
+    {
+        if (!IsClaudeCodeAgent(agent))
+        {
+            return;
+        }
+
+        var endingSessionIsScoped = !IsGlobalSessionId(endingSessionId, agent);
+        document.Sessions = document.Sessions
+            .Where(pair =>
+            {
+                if (endingSessionIsScoped && !string.Equals(pair.Key, endingSessionId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (!IsSameAgent(pair.Value.Agent, agent))
+                {
+                    return true;
+                }
+
+                return preserve(pair.Value.Signal);
+            })
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
     }
 
     private void PrepareSnapshotDocument(SignalStateDocument document, DateTimeOffset now)
@@ -261,6 +293,33 @@ public sealed class SignalStateStore
     private static bool ShouldClearWarning(AgentSignal signal)
     {
         return signal.DisplayState() is DisplayState.Blocked or DisplayState.Permission or DisplayState.NeedsReview or DisplayState.Stale;
+    }
+
+    private static bool IsClaudeCodeAgent(string? agent)
+    {
+        return NormalizeAgent(agent) is "claude-code" or "claudecode" or "claude";
+    }
+
+    private static bool IsSameAgent(string? left, string? right)
+    {
+        var normalizedLeft = NormalizeAgent(left);
+        var normalizedRight = NormalizeAgent(right);
+        return normalizedLeft is not null && normalizedRight is not null && normalizedLeft == normalizedRight;
+    }
+
+    private static bool IsGlobalSessionId(string sessionId, string? agent)
+    {
+        var normalizedSession = NormalizeAgent(sessionId);
+        var normalizedAgent = NormalizeAgent(agent);
+        return normalizedSession is "global" or "claude-global" or "claudeglobal"
+            || (normalizedAgent is not null && normalizedSession == normalizedAgent + "global");
+    }
+
+    private static string? NormalizeAgent(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? null
+            : value.Trim().ToLowerInvariant().Replace("_", "-", StringComparison.Ordinal).Replace(" ", "-", StringComparison.Ordinal);
     }
 
     private void AppendEvent(SignalStateDocument document, string sessionId, string? agent, AgentSignal signal, string? @event, DateTimeOffset updatedAt)
