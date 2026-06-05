@@ -10,6 +10,8 @@ internal sealed class SettingsForm : Form
     private readonly Label statusLabel = new();
     private readonly ListView sessionList = new();
     private readonly ComboBox backdropCombo = new();
+    private readonly Label diagnosticsSummaryLabel = new();
+    private readonly ListView diagnosticsList = new();
     private SignalSnapshot snapshot;
 
     public SettingsForm(SignalStateStore store, SignalSnapshot snapshot, Action<bool> setFloatingSignalVisible)
@@ -66,6 +68,7 @@ internal sealed class SettingsForm : Form
         tabs.TabPages.Add(ActivityPage());
         tabs.TabPages.Add(GeneralPage());
         tabs.TabPages.Add(ConnectionsPage());
+        tabs.TabPages.Add(DiagnosticsPage());
         tabs.TabPages.Add(AdvancedPage());
         tabs.TabPages.Add(AboutPage());
         Controls.Add(tabs);
@@ -149,6 +152,125 @@ internal sealed class SettingsForm : Form
         }));
         page.Controls.Add(panel);
         return page;
+    }
+
+    private TabPage DiagnosticsPage()
+    {
+        var page = new TabPage("诊断");
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            Padding = new Padding(18)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        actions.Controls.Add(Button("刷新诊断", RefreshDiagnostics));
+        actions.Controls.Add(Button("运行状态自测", RunSignalSelfTest));
+
+        diagnosticsSummaryLabel.AutoSize = true;
+        diagnosticsSummaryLabel.Margin = new Padding(0, 0, 0, 10);
+        diagnosticsSummaryLabel.Text = "点击刷新诊断，检查 hooks、状态文件和 Codex 日志。";
+
+        diagnosticsList.Dock = DockStyle.Fill;
+        diagnosticsList.View = View.Details;
+        diagnosticsList.FullRowSelect = true;
+        diagnosticsList.Columns.Add("项目", 150);
+        diagnosticsList.Columns.Add("状态", 90);
+        diagnosticsList.Columns.Add("摘要", 180);
+        diagnosticsList.Columns.Add("详情", 460);
+
+        layout.Controls.Add(actions, 0, 0);
+        layout.Controls.Add(diagnosticsSummaryLabel, 0, 1);
+        layout.Controls.Add(diagnosticsList, 0, 2);
+        page.Controls.Add(layout);
+        return page;
+    }
+
+    private void RefreshDiagnostics()
+    {
+        diagnosticsList.Items.Clear();
+        try
+        {
+            var report = ConnectionHealthCheck.Run(DiagnosticsOptions());
+            diagnosticsSummaryLabel.Text = report.HasProblems
+                ? $"诊断完成：{report.Items.Count(item => item.Severity != ConnectionHealthSeverity.Ok)} 项需要检查。"
+                : "诊断完成：连接状态正常。";
+
+            foreach (var item in report.Items)
+            {
+                diagnosticsList.Items.Add(new ListViewItem([
+                    item.Name,
+                    SeverityText(item.Severity),
+                    item.Summary,
+                    item.Detail
+                ]));
+            }
+        }
+        catch (Exception error)
+        {
+            diagnosticsSummaryLabel.Text = "诊断失败。";
+            diagnosticsList.Items.Add(new ListViewItem([
+                "诊断",
+                "错误",
+                error.GetType().Name,
+                error.Message
+            ]));
+        }
+    }
+
+    private void RunSignalSelfTest()
+    {
+        diagnosticsList.Items.Clear();
+        var report = SignalSelfTestRunner.Run(store);
+        UpdateSnapshot(report.FinalSnapshot);
+        diagnosticsSummaryLabel.Text = report.Passed
+            ? $"状态自测通过：{report.Results.Count} 项状态全部可写可读。"
+            : $"状态自测发现问题：{report.Results.Count(result => !result.Passed)} 项失败。";
+
+        foreach (var result in report.Results)
+        {
+            diagnosticsList.Items.Add(new ListViewItem([
+                result.Name,
+                result.Passed ? "通过" : "失败",
+                AgentSignalParser.ToRawValue(result.Signal),
+                $"{result.Detail}; expected={result.ExpectedDisplayState}; actual={result.ActualDisplayState}"
+            ]));
+        }
+    }
+
+    private ConnectionHealthCheckOptions DiagnosticsOptions()
+    {
+        var home = WindowsUserPaths.HomeDirectory();
+        return new ConnectionHealthCheckOptions(
+            HomeDirectory: home,
+            AgentSignalCliPath: WindowsCliLocator.FindAgentSignalCli(),
+            StateFilePath: store.StateFilePath,
+            CodexHooksPath: Path.Combine(home, ".codex", "hooks.json"),
+            CodexSessionsDirectory: CodexSessionLogMonitor.DefaultSessionRoot());
+    }
+
+    private static string SeverityText(ConnectionHealthSeverity severity)
+    {
+        return severity switch
+        {
+            ConnectionHealthSeverity.Ok => "正常",
+            ConnectionHealthSeverity.Warning => "注意",
+            ConnectionHealthSeverity.Missing => "缺失",
+            ConnectionHealthSeverity.Error => "错误",
+            _ => severity.ToString()
+        };
     }
 
     private TabPage AdvancedPage()

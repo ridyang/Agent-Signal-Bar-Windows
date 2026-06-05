@@ -168,7 +168,7 @@ public static class HookConfigInstaller
         return changed;
     }
 
-    private static bool IsAgentSignalHookCommand(string command, string targetName)
+    public static bool IsAgentSignalHookCommand(string command, string targetName)
     {
         var normalized = command.ToLowerInvariant();
         var verb = targetName == "Claude Code" ? "claude-hook" : "codex-hook";
@@ -232,7 +232,7 @@ public static class HookConfigInstaller
         };
     }
 
-    private static string HookCommand(string agentSignalCliPath, string? eventName, string targetName)
+    public static string HookCommand(string agentSignalCliPath, string? eventName, string targetName)
     {
         var verb = targetName == "Claude Code" ? "claude-hook" : "codex-hook";
         var command = $"& {QuotePowerShellArgument(agentSignalCliPath)} {verb}";

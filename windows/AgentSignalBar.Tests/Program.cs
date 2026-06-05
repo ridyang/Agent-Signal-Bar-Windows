@@ -37,6 +37,8 @@ internal static class Program
             ("hook installer emits PowerShell-safe Windows commands", HookInstallerTests.HookInstallerEmitsPowerShellSafeWindowsCommands),
             ("hook installer replaces duplicate Agent Signal Bar hook commands", HookInstallerTests.HookInstallerReplacesDuplicateAgentSignalHookCommands),
             ("hook installer keeps current Agent Signal Bar hook configuration idempotent", HookInstallerTests.HookInstallerKeepsCurrentAgentSignalHookConfigurationIdempotent),
+            ("connection health check reports installed and duplicate hooks", ConnectionHealthCheckTests.ConnectionHealthCheckReportsInstalledAndDuplicateHooks),
+            ("signal self test writes and verifies every manual status", SignalSelfTestRunnerTests.SignalSelfTestWritesAndVerifiesEveryManualStatus),
             ("CLI writes status and handles Claude hook stdin", CliIntegrationTests.CliWritesStatusAndHandlesClaudeHookStdin),
             ("CLI Claude stop hook tolerates trailing stdin text", CliIntegrationTests.CliClaudeStopHookToleratesTrailingStdinText),
             ("CLI install-hooks dry run previews Claude and Codex user configs", CliIntegrationTests.CliInstallHooksDryRunPreviewsClaudeAndCodexUserConfigs)
@@ -810,6 +812,100 @@ static class HookInstallerTests
     private static string EscapeJson(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal);
 
     private static string EscapePowerShell(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+}
+
+static class ConnectionHealthCheckTests
+{
+    public static void ConnectionHealthCheckReportsInstalledAndDuplicateHooks()
+    {
+        using var fixture = TempFixture.Create();
+        var home = Path.Combine(fixture.DirectoryPath, "home");
+        var stateFile = Path.Combine(fixture.DirectoryPath, "status.json");
+        var cliPath = Path.Combine(fixture.DirectoryPath, "agent-signal.exe");
+        var codexHooksPath = Path.Combine(home, ".codex", "hooks.json");
+        var codexSessionsDirectory = Path.Combine(home, ".codex", "sessions");
+        Directory.CreateDirectory(Path.GetDirectoryName(cliPath)!);
+        File.WriteAllText(cliPath, "");
+
+        var store = new SignalStateStore(stateFile);
+        store.ApplySessionSignal(AgentSignal.Working, "codex-main", "codex-cli", "PreToolUse");
+        Directory.CreateDirectory(codexSessionsDirectory);
+        var codexLogPath = Path.Combine(codexSessionsDirectory, "rollout-2026-06-05T14-27-44-019e9677-5998-7693-9405-8ad6284386b5.jsonl");
+        File.WriteAllText(codexLogPath, "{}" + Environment.NewLine);
+
+        var claudePreview = HookConfigInstaller.PreviewClaudeInstall(home, cliPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(claudePreview.Path)!);
+        File.WriteAllText(claudePreview.Path, claudePreview.Json);
+
+        var codexPreview = HookConfigInstaller.PreviewCodexInstall(codexHooksPath, cliPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(codexPreview.Path)!);
+        var codexRoot = JsonNode.Parse(codexPreview.Json)!;
+        codexRoot["hooks"]!["Stop"]!.AsArray().Add(new JsonObject
+        {
+            ["hooks"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["type"] = "command",
+                    ["command"] = "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command \"& 'C:\\old\\agent-signal.exe' codex-hook Stop\""
+                }
+            }
+        });
+        File.WriteAllText(codexPreview.Path, codexRoot.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+
+        var report = ConnectionHealthCheck.Run(new ConnectionHealthCheckOptions(
+            HomeDirectory: home,
+            AgentSignalCliPath: cliPath,
+            StateFilePath: stateFile,
+            CodexHooksPath: codexHooksPath,
+            CodexSessionsDirectory: codexSessionsDirectory));
+
+        Assert.Equal(true, report.Items.Any(item =>
+            item.Id == ConnectionHealthItemId.ClaudeHooks
+            && item.Severity == ConnectionHealthSeverity.Ok));
+        Assert.Equal(true, report.Items.Any(item =>
+            item.Id == ConnectionHealthItemId.CodexHooks
+            && item.Severity == ConnectionHealthSeverity.Warning
+            && item.Detail.Contains("duplicate", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(true, report.Items.Any(item =>
+            item.Id == ConnectionHealthItemId.StateFile
+            && item.Severity == ConnectionHealthSeverity.Ok
+            && item.Detail.Contains("working", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(true, report.Items.Any(item =>
+            item.Id == ConnectionHealthItemId.CodexSessionLogs
+            && item.Severity == ConnectionHealthSeverity.Ok
+            && item.Detail.Contains(Path.GetFileName(codexLogPath), StringComparison.OrdinalIgnoreCase)));
+    }
+}
+
+static class SignalSelfTestRunnerTests
+{
+    public static void SignalSelfTestWritesAndVerifiesEveryManualStatus()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(Path.Combine(fixture.DirectoryPath, "status.json"));
+
+        var report = SignalSelfTestRunner.Run(store);
+
+        Assert.Equal(ManualSignalTestCase.All.Count + 1, report.Results.Count);
+        Assert.Equal(true, report.Passed);
+        Assert.Equal(true, report.Results.Any(result =>
+            result.Signal == AgentSignal.Thinking
+            && result.ExpectedDisplayState == DisplayState.Active
+            && result.ActualDisplayState == DisplayState.Active
+            && result.Passed));
+        foreach (var testCase in ManualSignalTestCase.All)
+        {
+            Assert.Equal(true, report.Results.Any(result =>
+                result.Signal == testCase.Signal
+                && result.ExpectedDisplayState == testCase.ExpectedDisplayState
+                && result.ActualDisplayState == testCase.ExpectedDisplayState
+                && result.Passed));
+        }
+
+        var finalSnapshot = store.ReadSnapshot();
+        Assert.Equal(report.FinalSnapshot.Aggregate, finalSnapshot.Aggregate);
+    }
 }
 
 sealed class TempFixture : IDisposable
