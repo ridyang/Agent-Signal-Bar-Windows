@@ -12,6 +12,7 @@ internal static class Program
             ("Claude hooks map failures and max tokens", HookAdapterTests.ClaudeHooksMapFailuresAndMaxTokens),
             ("Codex hook reads camelCase event and failure marker", HookAdapterTests.CodexHookReadsCamelCaseEventAndFailureMarker),
             ("Codex session log parser maps VS Code events", CodexSessionLogTests.CodexSessionLogParserMapsVsCodeEvents),
+            ("Codex assistant message expires back to idle", CodexSessionLogTests.CodexAssistantMessageExpiresBackToIdle),
             ("Codex session log monitor reads appended lines after priming", CodexSessionLogTests.CodexSessionLogMonitorReadsAppendedLinesAfterPriming),
             ("CLI status JSON keeps macOS status schema fields", CliIntegrationTests.CliStatusJsonKeepsMacStatusSchemaFields),
             ("floating window default placement uses right middle of work area", FloatingWindowPlacementTests.DefaultPlacementUsesRightMiddleOfWorkArea),
@@ -394,6 +395,35 @@ static class CodexSessionLogTests
         var done = CodexSessionLogParser.ActivityFromLine(doneLine, "codex-vscode:test", "codex-vscode");
         Assert.Equal(AgentSignal.Done, done?.Signal);
         Assert.Equal("DesktopTaskComplete", done?.Event);
+    }
+
+    public static void CodexAssistantMessageExpiresBackToIdle()
+    {
+        using var fixture = TempFixture.Create();
+        var messageLine = """
+        {"timestamp":"2026-06-05T09:25:04.549Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"status update"}],"phase":"commentary"}}
+        """;
+
+        var activity = CodexSessionLogParser.ActivityFromLine(messageLine, "codex-vscode:test", "codex-vscode");
+
+        Assert.Equal(AgentSignal.ToolDone, activity?.Signal);
+        Assert.Equal("DesktopMessage", activity?.Event);
+
+        var store = new SignalStateStore(
+            Path.Combine(fixture.DirectoryPath, "status.json"),
+            sessionTtl: TimeSpan.FromMinutes(30),
+            completedTtl: TimeSpan.FromMilliseconds(1));
+        store.ApplySessionSignal(
+            activity!.Signal,
+            activity.SessionId,
+            activity.Agent,
+            activity.Event,
+            DateTimeOffset.UtcNow.AddSeconds(-2));
+
+        var snapshot = store.ReadSnapshot(DateTimeOffset.UtcNow);
+
+        Assert.Equal(AgentSignal.Idle, snapshot.Aggregate);
+        Assert.Equal(0, snapshot.Sessions.Count);
     }
 
     public static void CodexSessionLogMonitorReadsAppendedLinesAfterPriming()

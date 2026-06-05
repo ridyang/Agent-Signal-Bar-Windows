@@ -112,7 +112,7 @@ public static class CodexSessionLogParser
             "message" when StringProperty(payload, "role") == "user" => null,
             "message" when StringProperty(payload, "phase") == "final_answer" =>
                 new CodexSessionLogActivity(AgentSignal.Done, sessionId, agent, "DesktopTaskComplete", timestamp),
-            "message" => new CodexSessionLogActivity(AgentSignal.Working, sessionId, agent, "DesktopMessage", timestamp),
+            "message" => new CodexSessionLogActivity(AgentSignal.ToolDone, sessionId, agent, "DesktopMessage", timestamp),
             _ => null
         };
     }
