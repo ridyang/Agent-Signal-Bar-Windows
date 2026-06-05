@@ -16,6 +16,7 @@ internal static class Program
             ("floating window restored placement is clamped into work area", FloatingWindowPlacementTests.RestoredPlacementIsClampedIntoWorkArea),
             ("agent identity badge prefers highest priority active session", AgentIdentityBadgeTests.AgentIdentityBadgePrefersHighestPriorityActiveSession),
             ("agent identity badge recognizes Claude Code and Codex agents", AgentIdentityBadgeTests.AgentIdentityBadgeRecognizesClaudeCodeAndCodexAgents),
+            ("floating signal text describes agent and current state", FloatingSignalTextTests.FloatingSignalTextDescribesAgentAndCurrentState),
             ("state store writes sessions atomically and reads status", StateStoreTests.StateStoreWritesSessionAndReadsSnapshot),
             ("completed sessions expire back to idle", StateStoreTests.CompletedSessionsExpireBackToIdle),
             ("corrupt status file reads as stale", StateStoreTests.CorruptStatusFileReadsAsStale),
@@ -221,9 +222,9 @@ static class FloatingWindowPlacementTests
         var workArea = new SignalRectangle(0, 0, 1920, 1080);
         var placement = FloatingSignalWindowPlacement.DefaultPlacement(workArea);
 
-        Assert.Equal(96, placement.Width);
+        Assert.Equal(276, placement.Width);
         Assert.Equal(280, placement.Height);
-        Assert.Equal(1800, placement.X);
+        Assert.Equal(1620, placement.X);
         Assert.Equal(400, placement.Y);
     }
 
@@ -231,13 +232,52 @@ static class FloatingWindowPlacementTests
     {
         var workArea = new SignalRectangle(100, 100, 800, 600);
         var placement = FloatingSignalWindowPlacement.Clamp(
-            new SignalRectangle(20, 40, 96, 280),
+            new SignalRectangle(20, 40, 276, 280),
             workArea);
 
         Assert.Equal(100, placement.X);
         Assert.Equal(100, placement.Y);
-        Assert.Equal(96, placement.Width);
+        Assert.Equal(276, placement.Width);
         Assert.Equal(280, placement.Height);
+    }
+}
+
+static class FloatingSignalTextTests
+{
+    public static void FloatingSignalTextDescribesAgentAndCurrentState()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var codex = new SignalSnapshot(
+            AgentSignal.Working,
+            [
+                new SessionStatus("codex-main", AgentSignal.Working, now, "codex-cli", "PreToolUse")
+            ],
+            [],
+            "status.json",
+            now);
+
+        var codexText = FloatingSignalText.Resolve(codex);
+
+        Assert.Equal("Codex", codexText.AgentName);
+        Assert.Equal("工作中", codexText.StatusText);
+        Assert.Equal("正在读写、运行工具或测试", codexText.DetailText);
+        Assert.Equal("(^_^)", codexText.Emoticon);
+
+        var claude = new SignalSnapshot(
+            AgentSignal.PermissionRequest,
+            [
+                new SessionStatus("claude-main", AgentSignal.PermissionRequest, now, "claude-code", "PermissionRequest")
+            ],
+            [],
+            "status.json",
+            now);
+
+        var claudeText = FloatingSignalText.Resolve(claude);
+
+        Assert.Equal("Claude Code", claudeText.AgentName);
+        Assert.Equal("等待授权", claudeText.StatusText);
+        Assert.Equal("需要你现在处理", claudeText.DetailText);
+        Assert.Equal("(・_・;)", claudeText.Emoticon);
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using AgentSignalBar.Core;
 
 namespace AgentSignalBar.Windows;
@@ -11,6 +12,7 @@ internal sealed class FloatingSignalForm : Form
     private readonly Action hideFloatingSignal;
     private AgentSignal signal;
     private AgentIdentity identity;
+    private FloatingSignalText signalText;
     private int tick;
     private bool dragging;
     private Point dragStartMouse;
@@ -22,6 +24,7 @@ internal sealed class FloatingSignalForm : Form
         this.hideFloatingSignal = hideFloatingSignal;
         signal = snapshot.Aggregate;
         identity = AgentIdentityBadge.Resolve(snapshot);
+        signalText = FloatingSignalText.Resolve(snapshot);
 
         Text = "Agent Signal Bar Floating Signal";
         FormBorderStyle = FormBorderStyle.None;
@@ -44,6 +47,7 @@ internal sealed class FloatingSignalForm : Form
     {
         signal = snapshot.Aggregate;
         identity = AgentIdentityBadge.Resolve(snapshot);
+        signalText = FloatingSignalText.Resolve(snapshot);
         tick = nextTick;
         Invalidate();
     }
@@ -109,6 +113,7 @@ internal sealed class FloatingSignalForm : Form
         var graphics = e.Graphics;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         graphics.Clear(Color.Magenta);
 
         DrawBody(graphics);
@@ -116,6 +121,7 @@ internal sealed class FloatingSignalForm : Form
         DrawLamp(graphics, new Point(48, 104), Color.FromArgb(255, 92, 86), Intensities().Red);
         DrawLamp(graphics, new Point(48, 174), Color.FromArgb(255, 204, 64), Intensities().Yellow);
         DrawLamp(graphics, new Point(48, 244), Color.FromArgb(48, 209, 88), Intensities().Green);
+        DrawStatusText(graphics);
     }
 
     private ContextMenuStrip BuildMenu()
@@ -178,6 +184,9 @@ internal sealed class FloatingSignalForm : Form
 
         using var sideBrush = new SolidBrush(Color.FromArgb(55, 255, 255, 255));
         graphics.FillPath(sideBrush, RoundedRectanglePath(new Rectangle(13, 24, 8, 190), 7));
+
+        using var dividerPen = new Pen(Color.FromArgb(42, 255, 255, 255), 1f);
+        graphics.DrawLine(dividerPen, 94, 30, 94, Height - 30);
     }
 
     private void DrawBadge(Graphics graphics)
@@ -288,6 +297,30 @@ internal sealed class FloatingSignalForm : Form
         graphics.DrawEllipse(glassPen, new Rectangle(center.X - 22, center.Y - 22, 44, 44));
     }
 
+    private void DrawStatusText(Graphics graphics)
+    {
+        var bounds = new Rectangle(112, 34, Width - 130, Height - 68);
+        using var agentFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold, GraphicsUnit.Point);
+        using var statusFont = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold, GraphicsUnit.Point);
+        using var detailFont = new Font("Microsoft YaHei UI", 9.4f, FontStyle.Regular, GraphicsUnit.Point);
+        using var emoticonFont = new Font("Microsoft YaHei UI", 16.5f, FontStyle.Regular, GraphicsUnit.Point);
+        using var dimBrush = new SolidBrush(Color.FromArgb(178, 226, 231, 232));
+        using var detailBrush = new SolidBrush(Color.FromArgb(148, 226, 231, 232));
+        using var accentBrush = new SolidBrush(StatusAccentColor(signal.DisplayState()));
+        using var emoticonBrush = new SolidBrush(Color.FromArgb(115, 255, 255, 255));
+        using var format = new StringFormat
+        {
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Near,
+            Trimming = StringTrimming.EllipsisCharacter
+        };
+
+        graphics.DrawString(signalText.AgentName, agentFont, dimBrush, new Rectangle(bounds.X, bounds.Y, bounds.Width, 26), format);
+        graphics.DrawString(signalText.StatusText, statusFont, accentBrush, new Rectangle(bounds.X, bounds.Y + 36, bounds.Width, 42), format);
+        graphics.DrawString(signalText.DetailText, detailFont, detailBrush, new Rectangle(bounds.X, bounds.Y + 88, bounds.Width, 56), format);
+        graphics.DrawString(signalText.Emoticon, emoticonFont, emoticonBrush, new Rectangle(bounds.X, bounds.Bottom - 36, bounds.Width, 34), format);
+    }
+
     private (float Red, float Yellow, float Green) Intensities()
     {
         var phase = tick % 4 < 2 ? 1f : 0.28f;
@@ -302,6 +335,18 @@ internal sealed class FloatingSignalForm : Form
             DisplayState.Blocked => (tick % 2 == 0 ? 1f : 0.12f, 0f, 0f),
             DisplayState.Paused => (0.16f, 0.16f, 0.16f),
             _ => (0f, 0f, 1f)
+        };
+    }
+
+    private static Color StatusAccentColor(DisplayState displayState)
+    {
+        return displayState switch
+        {
+            DisplayState.Ready or DisplayState.Active or DisplayState.Completed => Color.FromArgb(78, 230, 132),
+            DisplayState.NeedsReview or DisplayState.Stale => Color.FromArgb(255, 215, 94),
+            DisplayState.Permission or DisplayState.Blocked => Color.FromArgb(255, 118, 112),
+            DisplayState.Paused => Color.FromArgb(170, 178, 184),
+            _ => Color.FromArgb(78, 230, 132)
         };
     }
 

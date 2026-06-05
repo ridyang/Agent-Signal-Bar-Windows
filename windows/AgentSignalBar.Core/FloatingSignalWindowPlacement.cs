@@ -4,7 +4,7 @@ public readonly record struct SignalRectangle(int X, int Y, int Width, int Heigh
 
 public static class FloatingSignalWindowPlacement
 {
-    public const int DefaultWidth = 96;
+    public const int DefaultWidth = 276;
     public const int DefaultHeight = 280;
     public const int DefaultMargin = 24;
 
