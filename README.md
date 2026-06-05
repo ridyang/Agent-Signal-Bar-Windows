@@ -5,11 +5,11 @@
 </p>
 
 <p align="center">
-  <strong>Local status lights for AI agents on macOS and Windows.</strong>
+  <strong>Local red/yellow/green status lights for AI agents on macOS and Windows.</strong>
 </p>
 
 <p align="center">
-  Customizable light effects · Multilingual UI · Local-first · Codex Desktop monitoring · Claude Code hooks
+  Local-first · Codex Desktop monitoring · Claude Code hooks · Windows tray port · Desktop switch · Diagnostics
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-111827.svg" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Windows-10%2F11-2563eb.svg" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/Swift-6.0-F05138.svg" alt="Swift 6.0">
-  <a href="https://github.com/guan-ops/Agent-Signal-Bar/releases/latest"><img src="https://img.shields.io/badge/download-DMG-0ea5e9.svg" alt="Download DMG"></a>
+  <img src="https://img.shields.io/badge/.NET-8.0-512bd4.svg" alt=".NET 8">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-635bff.svg" alt="License: MIT"></a>
   <a href="https://agentsignalbar.app"><img src="https://img.shields.io/badge/site-agentsignalbar.app-14b8a6.svg" alt="Website: agentsignalbar.app"></a>
 </p>
@@ -28,6 +28,20 @@
   </a>
 </p>
 
+## What It Does
+
+Agent Signal Bar is a local-first menu bar/tray app that shows what your local AI agents are doing with three familiar signal lights: red, yellow, and green. You can glance at the screen and know whether Codex, Claude Code, or a local script is idle, thinking, working, done, waiting for permission, or blocked.
+
+It does not require a cloud service. Agent state is written to a local JSON file, and integrations run through local hooks, local Codex session logs, or the bundled CLI.
+
+## Original Author And Credits
+
+This project was originally created by **XiongYang Guan / Hemi Guan** ([guan-ops](https://github.com/guan-ops)). The original macOS app, Swift package structure, release workflow, visual assets, and MIT license attribution belong to the original author.
+
+Recent work in this branch adds and documents the Windows C# WinForms tray port, Windows CLI support, hook diagnostics, status self-tests, and the desktop red-light switch. The original author remains explicitly credited in the [MIT License](LICENSE).
+
+## Screenshots
+
 <table width="100%">
   <tr>
     <td align="center" width="18%"><strong>Layout</strong></td>
@@ -36,23 +50,43 @@
   </tr>
   <tr>
     <td align="center"><strong>Horizontal</strong></td>
-    <td align="center"><img src="docs/assets/status-bar-minimal-dots.gif" alt="Agent Signal Bar Minimal Dots horizontal animated status bar preview" width="100%"></td>
-    <td align="center"><img src="docs/assets/status-bar-classic-lamp.gif" alt="Agent Signal Bar Classic Lamp horizontal animated status bar preview" width="100%"></td>
+    <td align="center"><img src="docs/assets/status-bar-minimal-dots.gif" alt="Minimal Dots horizontal animated status bar preview" width="100%"></td>
+    <td align="center"><img src="docs/assets/status-bar-classic-lamp.gif" alt="Classic Lamp horizontal animated status bar preview" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><strong>Vertical</strong></td>
-    <td align="center"><img src="docs/assets/status-bar-minimal-dots-vertical.gif" alt="Agent Signal Bar Minimal Dots vertical animated status bar preview" width="100%"></td>
-    <td align="center"><img src="docs/assets/status-bar-classic-lamp-vertical.gif" alt="Agent Signal Bar Classic Lamp vertical animated status bar preview" width="100%"></td>
+    <td align="center"><img src="docs/assets/status-bar-minimal-dots-vertical.gif" alt="Minimal Dots vertical animated status bar preview" width="100%"></td>
+    <td align="center"><img src="docs/assets/status-bar-classic-lamp-vertical.gif" alt="Classic Lamp vertical animated status bar preview" width="100%"></td>
   </tr>
 </table>
 
-<p align="center">
-  <em>All styles use the red/yellow/green sequence effect.</em>
-</p>
+<table>
+  <tr>
+    <td align="center"><strong>Detailed Panel</strong></td>
+    <td align="center"><strong>Simple Menu</strong></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/menu-bar-panel-detailed-en.png" alt="Detailed menu bar panel" width="390"></td>
+    <td><img src="docs/assets/menu-bar-panel-simple-en.png" alt="Simple native menu bar panel" width="390"></td>
+  </tr>
+</table>
 
-Agent Signal Bar is a local-first menu bar/tray app that uses three red, yellow, and green signal lights to show the current state of local AI agents. It helps you see whether Codex, Claude Code, or a local script is idle, thinking, working, done, waiting for approval, or blocked without switching back to a terminal or editor.
+## Features
 
-## Download And Open
+- macOS menu bar signal light and native Windows tray signal light.
+- Codex Desktop monitoring from local session logs, with no manual hooks required for normal Codex Desktop use.
+- Optional Codex hooks, Claude Code hooks, and generic JSON hook input.
+- Multi-session aggregation so permission, failure, and blocked states are not overwritten by normal working states.
+- Local CLI for scripts, automation, custom agents, hook installation, and status reads.
+- Windows diagnostics page for hook health, state file readability, and Codex log visibility.
+- Windows one-click status self-test covering idle, thinking, working, done, attention, permission, blocked, stale, and paused states.
+- Windows desktop switch shortcut: double-click to start Agent Signal Bar if it is stopped, or close it if it is running.
+- Customizable light effects, visual styles, themes, launch at login, and Windows Mica/Acrylic settings-window backdrop.
+- Multilingual UI with English and Simplified Chinese README files.
+
+## Download And Run
+
+### macOS
 
 For normal use, download the app from [GitHub Releases](https://github.com/guan-ops/Agent-Signal-Bar/releases/latest), not from the green `Code` button. The `Code > Download ZIP` file is source code and does not contain a ready-to-open app installer.
 
@@ -63,60 +97,39 @@ For normal use, download the app from [GitHub Releases](https://github.com/guan-
 
 If macOS blocks the first launch because the build is not notarized yet, right-click the app and choose `Open`, or use `System Settings > Privacy & Security > Open Anyway`.
 
-Developers can also download the source code and run `./script/build_and_run.sh`.
+Developers can also build and run from source:
 
-Windows developers can build the native WinForms tray port with .NET 8:
+```bash
+./script/build_and_run.sh
+```
+
+### Windows
+
+The Windows port is a native C# WinForms tray app. Build it with .NET 8:
 
 ```powershell
 dotnet build windows\AgentSignalBar.WindowsPort.sln
+```
+
+Run the tray app:
+
+```powershell
+dotnet run --project windows\AgentSignalBar.Windows
+```
+
+Read the current state:
+
+```powershell
 dotnet run --project windows\AgentSignalBar.Cli -- status --json
 ```
 
-See [Windows setup](docs/WINDOWS_SETUP.md).
+Create the desktop red-light switch:
 
-## Menu Bar Panel
+```powershell
+dotnet run --project windows\AgentSignalBar.Cli -- install-desktop-switch
+```
 
-<table>
-  <tr>
-    <td align="center"><strong>Detailed Panel</strong></td>
-    <td align="center"><strong>Simple Menu</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/menu-bar-panel-detailed-en.png" alt="Agent Signal Bar detailed menu bar panel" width="390"></td>
-    <td><img src="docs/assets/menu-bar-panel-simple-en.png" alt="Agent Signal Bar simple native menu bar panel" width="390"></td>
-  </tr>
-</table>
-
-Click the menu bar signal light to open either the detailed panel or the simple native-style menu. Both show the current status, running agents, latest activity, and quick actions for opening agents, clearing alerts, pausing monitoring, opening settings, and quitting.
-
-## Settings Liquid Glass Comparison
-
-<table>
-  <tr>
-    <td align="center"><strong>Without Liquid Glass</strong></td>
-    <td align="center"><strong>Default Liquid Glass</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/settings-solid-en.png" alt="Agent Signal Bar settings window Activity page without Liquid Glass" width="420"></td>
-    <td><img src="docs/assets/settings-liquid-glass-default-en.png" alt="Agent Signal Bar settings window Activity page with the default standard Liquid Glass effect" width="420"></td>
-  </tr>
-</table>
-
-Both images are real screenshots of the current Activity page. The left image shows the normal solid settings window, while the right image shows the default Standard Liquid Glass style with the desktop background participating in the window material. Liquid Glass is on by default and can be adjusted between Standard and Enhanced in `General > Liquid glass`.
-
-## Features
-
-- macOS menu bar signal light and Windows tray signal light.
-- Two visual styles: classic signal board and minimal dots.
-- Menu bar panel with current status, running agents, latest event, quick actions, and quit.
-- Settings window with Activity, General, Connections, Advanced, and About pages.
-- Codex Desktop activity monitoring without required hooks, plus optional Codex hooks, Claude Code hooks, and generic JSON event input.
-- Multi-session aggregation so permission, failure, and blocked states are not overwritten by normal working states.
-- Local CLI for scripts, automation, and custom agents.
-- Multilingual UI with system-language detection and manual language switching.
-- Customizable light effects, including blink speed, breathing strength, and per-state effect choices.
-- Theme selection, Windows Mica/Acrylic settings-window backdrop, and launch at login.
-- No cloud service is required. State files, hooks, and diagnostics stay on your Mac.
+The switch creates `红绿灯开关.lnk` on the Windows desktop. Double-clicking it toggles the tray app on or off. See [Windows setup](docs/WINDOWS_SETUP.md) for details.
 
 ## Signal Language
 
@@ -133,72 +146,17 @@ Both images are real screenshots of the current Activity page. The left image sh
 | Stale `stale` | gray/yellow warning | The state file is old, damaged, or untrusted |
 | Off `off` / `pause` | all lights off or static gray | Monitoring is paused |
 
-Default effect settings:
-
-- Thinking: fast green flash
-- Working: slow green flash
-- Done: steady green
-
-Effects can be customized in the Advanced page of the settings window.
-
-## Light Effect Preview
-
-<p align="center">
-  <img src="docs/assets/light-effects-landscape-en.gif" alt="Agent Signal Bar light effect preview" width="900">
-</p>
-
-## Aggregation Priority
-
-When multiple agents or sessions are active, the menu bar shows the highest-priority state:
+When multiple agents or sessions are active, the highest-priority state wins:
 
 ```text
 paused > blocked > permission > needs_review > stale > active > completed > ready
 ```
 
-Red states are never overwritten by normal work. Yellow attention states are also protected from newer working events. `done` is visible for 30 seconds by default, then returns to idle.
-
-## Quick Start
-
-Build and run:
-
-```bash
-./script/build_and_run.sh
-```
-
-Verify the app:
-
-```bash
-./script/build_and_run.sh --verify
-```
-
-Open the settings window for UI verification:
-
-```bash
-./script/build_and_run.sh --ui-verify
-```
-
-Run local diagnostics:
-
-```bash
-./script/doctor.sh
-./script/doctor.sh --full
-```
-
-Package the app:
-
-```bash
-./script/package_app.sh --release
-```
-
-Build local zip and DMG artifacts:
-
-```bash
-./script/package_release.sh
-```
+Red states are never overwritten by normal work. Yellow attention states are also protected from newer working events. `done` is visible for a short time, then returns to idle.
 
 ## CLI
 
-Install the CLI:
+Install the macOS CLI wrapper:
 
 ```bash
 ./script/install_cli.sh
@@ -222,37 +180,24 @@ Read state:
 ./scripts/agent-signal status --json
 ```
 
-Clear warnings:
+Clear warnings and reset:
 
 ```bash
 ./scripts/agent-signal clear-warning
-```
-
-Reset to idle:
-
-```bash
 ./scripts/agent-signal reset
 ```
 
-Wrap any command as an agent run:
+Windows CLI examples:
 
-```bash
-./scripts/agent-signal-run \
-  --session nightly-build \
-  --agent script \
-  -- ./run-build.sh
+```powershell
+dotnet run --project windows\AgentSignalBar.Cli -- install-hooks --dry-run --json
+dotnet run --project windows\AgentSignalBar.Cli -- install-desktop-switch
+dotnet run --project windows\AgentSignalBar.Cli -- desktop-switch
 ```
 
 ## Agent Integration
 
-Codex Desktop can work without manually installing hooks. Keep `Monitor Codex Desktop` enabled in the app and Agent Signal Bar will read local Codex session logs to detect thinking, working, step-done, and done states. Hooks are optional for Codex Desktop, but they are still useful for Codex CLI/TUI, Codex IDE compatibility, project-scoped automation, Claude Code, and other local agents that report events directly.
-
-Codex Desktop activity comes from the local Codex session log. Normal browser usage does not trigger Agent Signal Bar unless it is part of an active Codex task that is using tools.
-
-Integration verification status:
-
-- Codex has been tested in real use and is fully verified.
-- Claude Code hook support is implemented, but it has not yet been verified with a live Claude Code workflow.
+Codex Desktop can work without manually installing hooks. Keep Codex monitoring enabled and Agent Signal Bar will read local Codex session logs to detect thinking, working, step-done, and done states. Hooks are still useful for Codex CLI/TUI, Codex IDE compatibility, project-scoped automation, Claude Code, and other local agents that report events directly.
 
 Install hooks when you need CLI/IDE or Claude Code integration:
 
@@ -260,8 +205,6 @@ Install hooks when you need CLI/IDE or Claude Code integration:
 ./script/install_hooks.py --target all --codex-scope project --dry-run
 ./script/install_hooks.py --target all --codex-scope project --install
 ```
-
-For development, project-scoped Codex hooks are recommended so project-level and user-level hooks do not fire at the same time.
 
 Generic JSON input:
 
@@ -275,10 +218,11 @@ echo '{"event":"ApprovalRequired","agent":"local-script","session_id":"local-mai
 
 ## State File
 
-Default state file:
+Default state paths:
 
 ```text
-/tmp/agent-signal/status.json
+macOS/Linux: /tmp/agent-signal/status.json
+Windows:     %LOCALAPPDATA%\AgentSignalBar\status.json
 ```
 
 Example:
@@ -319,14 +263,30 @@ export AGENT_SIGNAL_LIGHT_COMPLETED_TTL_SECONDS=90
 export SIGNAL_LIGHT_SESSION_TTL_SECONDS=1800
 ```
 
-## Project Layout
+## Development
+
+Run macOS checks:
+
+```bash
+./script/build_and_run.sh --verify
+./script/doctor.sh --full
+```
+
+Run Windows checks:
+
+```powershell
+.\.dotnet\dotnet.exe run --project windows\AgentSignalBar.Tests\AgentSignalBar.Tests.csproj
+.\.dotnet\dotnet.exe build windows\AgentSignalBar.WindowsPort.sln --no-restore
+```
+
+Project layout:
 
 ```text
 Sources/
   AgentSignalLight/        macOS app, menu bar, settings window
   AgentSignalLightCore/    state model, aggregation, hook mapping
   AgentSignalLightUI/      signal rendering and icon geometry
-  AgentSignalCLI/          agent-signal CLI
+  AgentSignalCLI/          macOS agent-signal CLI
 windows/                   C# WinForms tray app, Windows CLI, hook installer, tests
 scripts/                   CLI wrappers and hook wrappers
 script/                    build, install, diagnostics, packaging scripts
@@ -348,4 +308,4 @@ Tests/                     Swift tests
 
 ## License
 
-[MIT](LICENSE) • XiongYang Guan ([guan-ops](https://github.com/guan-ops))
+[MIT](LICENSE) © 2026 XiongYang Guan ([guan-ops](https://github.com/guan-ops)).
