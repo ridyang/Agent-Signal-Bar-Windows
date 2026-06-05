@@ -154,8 +154,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void UpdateTrayIcon()
     {
-        notifyIcon.Icon?.Dispose();
+        var previousIcon = notifyIcon.Icon;
         notifyIcon.Icon = TrayIconRenderer.Render(snapshot.Aggregate, tick);
+        previousIcon?.Dispose();
         notifyIcon.Text = $"Agent Signal Bar - {AgentSignalParser.ToRawValue(snapshot.Aggregate)}";
         floatingForm?.UpdateSnapshot(snapshot, tick);
     }
