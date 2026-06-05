@@ -7,6 +7,7 @@ namespace AgentSignalBar.Core;
 public sealed class SignalStateStore
 {
     private static readonly TimeSpan DuplicateEventWindow = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan ThinkingTtl = TimeSpan.FromMinutes(5);
     private readonly JsonSerializerOptions jsonOptions;
     private readonly string mutexName;
 
@@ -225,15 +226,18 @@ public sealed class SignalStateStore
 
     private TimeSpan RuntimeTtl(AgentSignal signal)
     {
-        return signal is AgentSignal.Done or AgentSignal.ToolDone or AgentSignal.SubagentStop
-            ? CompletedTtl
-            : SessionTtl;
+        return signal switch
+        {
+            AgentSignal.Done or AgentSignal.ToolDone or AgentSignal.SubagentStop => CompletedTtl,
+            AgentSignal.Thinking => ThinkingTtl,
+            _ => SessionTtl
+        };
     }
 
     private static bool ShouldExpiredSessionMarkStateStale(AgentSignal signal)
     {
         return signal is not (AgentSignal.Done or AgentSignal.ToolDone or AgentSignal.SubagentStop
-            or AgentSignal.Idle or AgentSignal.SessionStart or AgentSignal.SessionEnd or AgentSignal.TurnEnd)
+            or AgentSignal.Thinking or AgentSignal.Idle or AgentSignal.SessionStart or AgentSignal.SessionEnd or AgentSignal.TurnEnd)
             && signal.DisplayState() != DisplayState.Completed;
     }
 

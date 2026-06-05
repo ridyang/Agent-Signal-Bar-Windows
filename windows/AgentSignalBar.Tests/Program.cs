@@ -23,6 +23,7 @@ internal static class Program
             ("floating signal text describes agent and current state", FloatingSignalTextTests.FloatingSignalTextDescribesAgentAndCurrentState),
             ("state store writes sessions atomically and reads status", StateStoreTests.StateStoreWritesSessionAndReadsSnapshot),
             ("completed sessions expire back to idle", StateStoreTests.CompletedSessionsExpireBackToIdle),
+            ("thinking sessions expire back to idle", StateStoreTests.ThinkingSessionsExpireBackToIdle),
             ("corrupt status file reads as stale", StateStoreTests.CorruptStatusFileReadsAsStale),
             ("hook installer dry run builds Claude settings without writing", HookInstallerTests.DryRunBuildsClaudeSettingsWithoutWriting),
             ("hook installer emits PowerShell-safe Windows commands", HookInstallerTests.HookInstallerEmitsPowerShellSafeWindowsCommands),
@@ -479,6 +480,22 @@ static class StateStoreTests
             completedTtl: TimeSpan.FromMilliseconds(1));
 
         store.ApplySessionSignal(AgentSignal.Done, "codex-main", "codex", "Stop", DateTimeOffset.UtcNow.AddSeconds(-2));
+
+        var snapshot = store.ReadSnapshot(DateTimeOffset.UtcNow);
+
+        Assert.Equal(AgentSignal.Idle, snapshot.Aggregate);
+        Assert.Equal(0, snapshot.Sessions.Count);
+    }
+
+    public static void ThinkingSessionsExpireBackToIdle()
+    {
+        using var fixture = TempFixture.Create();
+        var store = new SignalStateStore(
+            Path.Combine(fixture.DirectoryPath, "status.json"),
+            sessionTtl: TimeSpan.FromMinutes(30),
+            completedTtl: TimeSpan.FromSeconds(30));
+
+        store.ApplySessionSignal(AgentSignal.Thinking, "claude-main", "claude-code", "UserPromptSubmit", DateTimeOffset.UtcNow.AddMinutes(-6));
 
         var snapshot = store.ReadSnapshot(DateTimeOffset.UtcNow);
 
