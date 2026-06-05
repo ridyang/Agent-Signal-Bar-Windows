@@ -157,10 +157,23 @@ internal sealed class SettingsForm : Form
         var panel = StackPanel();
         panel.Controls.Add(Button("清除提醒", () => UpdateSnapshot(store.ClearWarnings())));
         panel.Controls.Add(Button("重置为空闲", () => UpdateSnapshot(store.ClearSessions())));
-        panel.Controls.Add(Button("测试工作中", () => UpdateSnapshot(store.ApplySessionSignal(AgentSignal.Working, "manual", "manual", "SignalTest"))));
-        panel.Controls.Add(Button("测试授权", () => UpdateSnapshot(store.ApplySessionSignal(AgentSignal.PermissionRequest, "manual", "manual", "SignalTest"))));
+        foreach (var testCase in ManualSignalTestCase.All)
+        {
+            panel.Controls.Add(Button(testCase.ButtonText, () => UpdateSnapshot(ApplyManualTestSignal(testCase))));
+        }
         page.Controls.Add(panel);
         return page;
+    }
+
+    private SignalSnapshot ApplyManualTestSignal(ManualSignalTestCase testCase)
+    {
+        return testCase.Signal.DisplayState() is DisplayState.Ready or DisplayState.Paused
+            ? store.SetManualSignal(testCase.Signal)
+            : store.ApplySessionSignal(
+                testCase.Signal,
+                ManualSignalTestCase.SessionId,
+                ManualSignalTestCase.Agent,
+                ManualSignalTestCase.Event);
     }
 
     private TabPage AboutPage()

@@ -16,6 +16,7 @@ internal static class Program
             ("CLI status JSON keeps macOS status schema fields", CliIntegrationTests.CliStatusJsonKeepsMacStatusSchemaFields),
             ("floating window default placement uses right middle of work area", FloatingWindowPlacementTests.DefaultPlacementUsesRightMiddleOfWorkArea),
             ("floating window restored placement is clamped into work area", FloatingWindowPlacementTests.RestoredPlacementIsClampedIntoWorkArea),
+            ("manual signal tests cover every display state", ManualSignalTestCaseTests.ManualSignalTestsCoverEveryDisplayState),
             ("agent identity badge prefers highest priority active session", AgentIdentityBadgeTests.AgentIdentityBadgePrefersHighestPriorityActiveSession),
             ("agent identity badge recognizes Claude Code and Codex agents", AgentIdentityBadgeTests.AgentIdentityBadgeRecognizesClaudeCodeAndCodexAgents),
             ("floating signal text describes agent and current state", FloatingSignalTextTests.FloatingSignalTextDescribesAgentAndCurrentState),
@@ -186,6 +187,29 @@ static class CliIntegrationTests
             directory = directory.Parent;
         }
         throw new InvalidOperationException("Cannot locate repository root.");
+    }
+}
+
+static class ManualSignalTestCaseTests
+{
+    public static void ManualSignalTestsCoverEveryDisplayState()
+    {
+        var coveredStates = ManualSignalTestCase.All
+            .Select(testCase => testCase.ExpectedDisplayState)
+            .OrderBy(state => state.ToString())
+            .ToArray();
+        var allStates = Enum.GetValues<DisplayState>()
+            .OrderBy(state => state.ToString())
+            .ToArray();
+
+        Assert.Equal(allStates.Length, coveredStates.Length);
+        for (var index = 0; index < allStates.Length; index++)
+        {
+            Assert.Equal(allStates[index], coveredStates[index]);
+        }
+
+        Assert.Equal(true, ManualSignalTestCase.All.All(testCase =>
+            testCase.Signal.DisplayState() == testCase.ExpectedDisplayState));
     }
 }
 
